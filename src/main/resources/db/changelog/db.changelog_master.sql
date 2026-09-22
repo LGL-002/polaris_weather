@@ -1,0 +1,622 @@
+--liquibase formatted sql
+
+--changeset admin:1 splitStatements:false endDelimiter:;
+--comment: 全量初始化（不含审计功能，polaris_weather 模式）
+
+-- ============================================================
+-- 1. 启用必要扩展
+-- ============================================================
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+-- ============================================================
+-- 2. 创建所有业务表（不含 audit_log）
+-- ============================================================
+
+-- 用户表
+CREATE TABLE IF NOT EXISTS users (
+                                     id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                     uuid VARCHAR(255) UNIQUE NOT NULL,
+    username VARCHAR(255) UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    phone_number VARCHAR(20),
+    role VARCHAR(20) DEFAULT 'user' NOT NULL,
+    email VARCHAR(255),
+    gender VARCHAR(10) DEFAULT 'UNKNOWN',
+    status VARCHAR(20) DEFAULT 'ACTIVE',
+    last_login TIMESTAMPTZ NULL,
+    profile_json JSONB NULL,
+    oauth_provider VARCHAR(50),
+    mfa_enabled BOOLEAN DEFAULT FALSE NOT NULL,
+    last_password_change TIMESTAMPTZ,
+    preferred_locale VARCHAR(10) DEFAULT 'zh_CN',
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    is_deleted BOOLEAN DEFAULT FALSE,
+    deleted_at TIMESTAMPTZ NULL,
+    CONSTRAINT chk_user_role CHECK (role IN ('admin', 'user'))
+    );
+
+-- 区域表（含软删除）
+CREATE TABLE IF NOT EXISTS regions (
+                                       id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                       name VARCHAR(255) NOT NULL,
+    code VARCHAR(20),
+    region_type VARCHAR(20) NOT NULL,
+    latitude DECIMAL(10,6),
+    longitude DECIMAL(10,6),
+    elevation DECIMAL(10,2),
+    land_type VARCHAR(100),
+    creator_id BIGINT,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    is_deleted BOOLEAN DEFAULT FALSE,
+    deleted_at TIMESTAMPTZ NULL,
+    CONSTRAINT fk_regions_creator FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT chk_region_type CHECK (region_type IN ('administrative', 'monitor_point'))
+    );
+
+-- 行政边界表
+CREATE TABLE IF NOT EXISTS admin_boundaries (
+                                                id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                                region_id BIGINT NOT NULL,
+                                                name VARCHAR(255) NOT NULL,
+    geojson_file_path VARCHAR(500),
+    level VARCHAR(20),
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_admin_boundaries_region FOREIGN KEY (region_id) REFERENCES regions(id) ON DELETE CASCADE
+    );
+
+-- 实时天气数据表（含扩展字段）
+CREATE TABLE IF NOT EXISTS weather_data (
+                                            id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                            region_id BIGINT NOT NULL,
+                                            temperature DECIMAL(5,2),
+    humidity DECIMAL(5,2),
+    wind_speed DECIMAL(5,2),
+    wind_direction VARCHAR(20),
+    precipitation DECIMAL(10,2),
+    observed_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    condition_text VARCHAR(50),
+    condition_code VARCHAR(10),
+    feels_like DECIMAL(5,2),
+    wind_scale INTEGER,
+    wind_gust DECIMAL(5,2),
+    precip_intensity DECIMAL(8,2),
+    precip_type VARCHAR(20),
+    pressure DECIMAL(8,2),
+    visibility INTEGER,
+    dew_point DECIMAL(5,2),
+    cloud_cover DECIMAL(3,2),
+    uv_index INTEGER,
+    CONSTRAINT fk_weather_data_region FOREIGN KEY (region_id) REFERENCES regions(id) ON DELETE CASCADE
+    );
+
+-- 天气预报预报表
+CREATE TABLE IF NOT EXISTS weather_forecast (
+                                                id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                                region_id BIGINT NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+    forecast_date DATE NOT NULL,
+    forecast_start_time TIMESTAMPTZ NOT NULL,
+    forecast_end_time TIMESTAMPTZ NOT NULL,
+    temp_max DECIMAL(5,2),
+    temp_min DECIMAL(5,2),
+    temp_avg DECIMAL(5,2),
+    uv_index_max INTEGER,
+    sunrise TIMESTAMPTZ,
+    sunset TIMESTAMPTZ,
+    moonrise TIMESTAMPTZ,
+    moonset TIMESTAMPTZ,
+    moon_phase VARCHAR(30),
+    daytime_start TIMESTAMPTZ,
+    daytime_end TIMESTAMPTZ,
+    daytime_condition_text VARCHAR(50),
+    daytime_condition_code VARCHAR(10),
+    daytime_temp_max DECIMAL(5,2),
+    daytime_temp_min DECIMAL(5,2),
+    daytime_wind_degree INTEGER,
+    daytime_wind_compass VARCHAR(10),
+    daytime_wind_speed DECIMAL(5,2),
+    daytime_wind_scale INTEGER,
+    daytime_wind_gust_max DECIMAL(5,2),
+    daytime_precip_amount DECIMAL(8,2),
+    daytime_precip_probability DECIMAL(3,2),
+    daytime_precip_type VARCHAR(20),
+    daytime_cloud_cover DECIMAL(3,2),
+    daytime_humidity DECIMAL(3,2),
+    nighttime_start TIMESTAMPTZ,
+    nighttime_end TIMESTAMPTZ,
+    nighttime_condition_text VARCHAR(50),
+    nighttime_condition_code VARCHAR(10),
+    nighttime_temp_max DECIMAL(5,2),
+    nighttime_temp_min DECIMAL(5,2),
+    nighttime_wind_degree INTEGER,
+    nighttime_wind_compass VARCHAR(10),
+    nighttime_wind_speed DECIMAL(5,2),
+    nighttime_wind_scale INTEGER,
+    nighttime_wind_gust_max DECIMAL(5,2),
+    nighttime_precip_amount DECIMAL(8,2),
+    nighttime_precip_probability DECIMAL(3,2),
+    nighttime_precip_type VARCHAR(20),
+    nighttime_cloud_cover DECIMAL(3,2),
+    nighttime_humidity DECIMAL(3,2),
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_forecast_region_date UNIQUE (region_id, forecast_date)
+    );
+
+-- 栅格数据表
+CREATE TABLE IF NOT EXISTS raster_data (
+                                           id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                           region_id BIGINT NOT NULL,
+                                           data_type VARCHAR(30) NOT NULL,
+    file_path VARCHAR(500) NOT NULL,
+    name VARCHAR(255),
+    resolution DECIMAL(10,2),
+    file_hash VARCHAR(32),
+    uploaded_by BIGINT,
+    upload_time TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_raster_data_region FOREIGN KEY (region_id) REFERENCES regions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_raster_data_uploader FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT chk_raster_data_type CHECK (data_type IN ('dem', 'temperature_grid', 'precipitation_grid'))
+    );
+
+-- 用户下载记录表
+CREATE TABLE IF NOT EXISTS user_download_record (
+                                                    id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                                    username VARCHAR(255),
+    download_time TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    download_area VARCHAR(255),
+    data_volume BIGINT,
+    CONSTRAINT fk_download_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE SET NULL
+    );
+
+-- 预警规则表
+CREATE TABLE IF NOT EXISTS alert_rules (
+                                           id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                           rule_name VARCHAR(100) NOT NULL,
+    data_type VARCHAR(30) NOT NULL,
+    operator VARCHAR(5) NOT NULL,
+    threshold DECIMAL(10,2) NOT NULL,
+    alert_level VARCHAR(20) NOT NULL,
+    description TEXT,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_alert_data_type CHECK (data_type IN ('precipitation', 'temperature', 'wind_speed')),
+    CONSTRAINT chk_alert_operator CHECK (operator IN ('>', '<', '>=', '<=', '=')),
+    CONSTRAINT chk_alert_level CHECK (alert_level IN ('红色', '橙色', '黄色'))
+    );
+
+-- 预警记录表
+CREATE TABLE IF NOT EXISTS alert_records (
+                                             id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                             region_id BIGINT NOT NULL,
+                                             weather_data_id BIGINT NOT NULL,
+                                             alert_rule_id BIGINT NOT NULL,
+                                             triggered_value DECIMAL(10,2) NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    is_resolved BOOLEAN DEFAULT FALSE,
+    CONSTRAINT fk_alert_region FOREIGN KEY (region_id) REFERENCES regions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alert_weather FOREIGN KEY (weather_data_id) REFERENCES weather_data(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alert_rule FOREIGN KEY (alert_rule_id) REFERENCES alert_rules(id) ON DELETE CASCADE
+    );
+
+-- API Keys 表
+CREATE TABLE IF NOT EXISTS api_keys (
+                                        id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    api_key VARCHAR(64) UNIQUE NOT NULL,
+    name VARCHAR(100),
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ,
+    last_used_at TIMESTAMPTZ
+    );
+
+-- 监测站表（PostGIS 几何列）
+CREATE TABLE IF NOT EXISTS stations (
+                                        id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                        name VARCHAR(255) NOT NULL,
+    location GEOMETRY(POINT, 4326),
+    provider VARCHAR(100),
+    metadata JSONB,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    );
+
+-- 文件附件表
+CREATE TABLE IF NOT EXISTS file_attachments (
+                                                id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                                file_name VARCHAR(255) NOT NULL,
+    file_path VARCHAR(500) NOT NULL,
+    upload_time TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    checksum VARCHAR(128),
+    storage_provider VARCHAR(100)
+    );
+
+-- 历史归档分区表（无审计）
+CREATE TABLE IF NOT EXISTS weather_data_archive (
+                                                    id BIGSERIAL,
+                                                    region_id BIGINT NOT NULL,
+                                                    temperature DECIMAL(5,2),
+    humidity DECIMAL(5,2),
+    wind_speed DECIMAL(5,2),
+    wind_direction VARCHAR(20),
+    precipitation DECIMAL(10,2),
+    observed_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id, observed_at)
+    ) PARTITION BY RANGE (observed_at);
+
+-- ============================================================
+-- 3. 创建所有索引
+-- ============================================================
+CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
+CREATE INDEX IF NOT EXISTS idx_users_oauth_provider ON users(oauth_provider);
+CREATE INDEX IF NOT EXISTS idx_users_profile_json_gin ON users USING gin (profile_json);
+
+CREATE INDEX IF NOT EXISTS idx_regions_creator ON regions(creator_id);
+CREATE INDEX IF NOT EXISTS idx_regions_name ON regions(name);
+CREATE INDEX IF NOT EXISTS idx_regions_type ON regions(region_type);
+CREATE INDEX IF NOT EXISTS idx_regions_deleted ON regions(is_deleted);
+
+CREATE INDEX IF NOT EXISTS idx_admin_boundaries_region ON admin_boundaries(region_id);
+
+CREATE INDEX IF NOT EXISTS idx_weather_data_observed_at ON weather_data(observed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_weather_data_region_time ON weather_data(region_id, observed_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_forecast_region_id ON weather_forecast(region_id);
+CREATE INDEX IF NOT EXISTS idx_forecast_date ON weather_forecast(forecast_date);
+
+CREATE INDEX IF NOT EXISTS idx_raster_region_type ON raster_data(region_id, data_type);
+CREATE INDEX IF NOT EXISTS idx_raster_hash ON raster_data(file_hash);
+
+CREATE INDEX IF NOT EXISTS idx_download_username ON user_download_record(username);
+CREATE INDEX IF NOT EXISTS idx_download_time ON user_download_record(download_time);
+
+CREATE INDEX IF NOT EXISTS idx_alert_records_region_time ON alert_records(region_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_alert_records_weather ON alert_records(weather_data_id);
+CREATE INDEX IF NOT EXISTS idx_alert_records_rule ON alert_records(alert_rule_id);
+
+CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
+CREATE INDEX IF NOT EXISTS idx_api_keys_key ON api_keys(api_key);
+
+CREATE INDEX IF NOT EXISTS idx_stations_metadata_gin ON stations USING gin (metadata);
+CREATE INDEX IF NOT EXISTS idx_attachments_checksum ON file_attachments(checksum);
+
+-- ============================================================
+-- 4. 天气预报更新时间触发器（无审计）
+-- ============================================================
+CREATE OR REPLACE FUNCTION update_forecast_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_forecast_updated_at ON weather_forecast;
+CREATE TRIGGER trg_forecast_updated_at
+    BEFORE UPDATE ON weather_forecast
+    FOR EACH ROW EXECUTE FUNCTION update_forecast_updated_at();
+
+-- ============================================================
+-- 5. 插入初始数据（无审计，无触发器拦截）
+-- ============================================================
+
+-- 管理员
+INSERT INTO users (uuid, username, password_hash, role, phone_number, email, gender, status)
+VALUES (
+           'ADMIN-001',
+           'admin',
+           'pbkdf2:sha256:260000$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+           'admin',
+           '13800000000',
+           'admin@weather.com',
+           'MALE',
+           'ACTIVE'
+       ) ON CONFLICT (username) DO NOTHING;
+
+-- 预警规则
+INSERT INTO alert_rules (rule_name, data_type, operator, threshold, alert_level, description)
+SELECT '暴雨红色预警', 'precipitation', '>', 50.0, '红色', '过去24小时降水量超过50mm，请防范城市内涝'
+    WHERE NOT EXISTS (SELECT 1 FROM alert_rules WHERE rule_name = '暴雨红色预警');
+
+INSERT INTO alert_rules (rule_name, data_type, operator, threshold, alert_level, description)
+SELECT '暴雨橙色预警', 'precipitation', '>', 25.0, '橙色', '过去24小时降水量超过25mm，请注意出行安全'
+    WHERE NOT EXISTS (SELECT 1 FROM alert_rules WHERE rule_name = '暴雨橙色预警');
+
+INSERT INTO alert_rules (rule_name, data_type, operator, threshold, alert_level, description)
+SELECT '大风黄色预警', 'wind_speed', '>', 20.0, '黄色', '风速超过20m/s，请注意高空坠物'
+    WHERE NOT EXISTS (SELECT 1 FROM alert_rules WHERE rule_name = '大风黄色预警');
+
+-- 区域示例
+INSERT INTO regions (name, code, region_type, latitude, longitude, elevation, land_type)
+SELECT '北京市', '110000', 'administrative', 39.9042, 116.4074, 43.5, 'urban'
+    WHERE NOT EXISTS (SELECT 1 FROM regions WHERE name = '北京市');
+
+INSERT INTO regions (name, code, region_type, latitude, longitude, elevation, land_type)
+SELECT '成都市', '510100', 'administrative', 30.5728, 104.0668, 500.0, 'urban'
+    WHERE NOT EXISTS (SELECT 1 FROM regions WHERE name = '成都市');
+
+INSERT INTO regions (name, code, region_type, latitude, longitude, elevation, land_type)
+SELECT '武汉市', '420100', 'administrative', 30.5928, 114.3055, 23.0, 'urban'
+    WHERE NOT EXISTS (SELECT 1 FROM regions WHERE name = '武汉市');
+
+INSERT INTO regions (name, code, region_type, latitude, longitude, elevation, land_type)
+SELECT '重庆市', '500000', 'administrative', 29.4316, 106.9123, 237.0, 'urban'
+    WHERE NOT EXISTS (SELECT 1 FROM regions WHERE name = '重庆市');
+
+INSERT INTO regions (name, code, region_type, latitude, longitude, elevation, land_type)
+SELECT '上海市', '310000', 'administrative', 31.2304, 121.4737, 4.5, 'urban'
+    WHERE NOT EXISTS (SELECT 1 FROM regions WHERE name = '上海市');
+
+INSERT INTO regions (name, code, region_type, latitude, longitude, elevation, land_type)
+SELECT '绵阳市', '510700', 'administrative', 31.4679, 104.6791, 455.0, 'urban'
+    WHERE NOT EXISTS (SELECT 1 FROM regions WHERE name = '绵阳市');
+
+-- 完成标识
+SELECT '✅ 数据库全量初始化完成（无审计）' AS status;
+
+--changeset admin:2 splitStatements:false endDelimiter:;
+--comment: 为 admin_boundaries 增加 PostGIS 几何列和空间索引
+
+ALTER TABLE admin_boundaries
+    ADD COLUMN IF NOT EXISTS geom GEOMETRY(MultiPolygon, 4326);
+
+CREATE INDEX IF NOT EXISTS idx_admin_boundaries_geom
+    ON admin_boundaries USING GIST(geom);
+
+--changeset admin:3 splitStatements:false endDelimiter:;
+--comment: 为所有表和字段添加中文注释（便于学习和维护）
+
+-- ============================================================
+-- 1. users 表
+-- ============================================================
+COMMENT ON TABLE users IS '用户表：存储系统用户的基本信息、认证信息及扩展属性';
+COMMENT ON COLUMN users.id IS '主键ID，自增';
+COMMENT ON COLUMN users.uuid IS '用户唯一标识（UUID），对外暴露使用';
+COMMENT ON COLUMN users.username IS '用户名，登录账号，唯一';
+COMMENT ON COLUMN users.password_hash IS '密码哈希值（BCrypt 加密）';
+COMMENT ON COLUMN users.phone_number IS '手机号码';
+COMMENT ON COLUMN users.role IS '用户角色：admin（管理员）/ user（普通用户）';
+COMMENT ON COLUMN users.email IS '电子邮箱';
+COMMENT ON COLUMN users.gender IS '性别：MALE / FEMALE / UNKNOWN';
+COMMENT ON COLUMN users.status IS '账号状态：ACTIVE（正常）/ LOCKED（锁定）/ DISABLED（禁用）';
+COMMENT ON COLUMN users.last_login IS '最后一次登录时间';
+COMMENT ON COLUMN users.profile_json IS '用户扩展信息（JSONB），如头像、偏好设置等';
+COMMENT ON COLUMN users.oauth_provider IS '第三方登录提供商（如 github、google）';
+COMMENT ON COLUMN users.mfa_enabled IS '是否启用多因素认证';
+COMMENT ON COLUMN users.last_password_change IS '最后一次修改密码时间';
+COMMENT ON COLUMN users.preferred_locale IS '用户首选语言区域（如 zh_CN、en_US）';
+COMMENT ON COLUMN users.created_at IS '创建时间';
+COMMENT ON COLUMN users.is_deleted IS '软删除标记：false=未删除，true=已删除';
+COMMENT ON COLUMN users.deleted_at IS '删除时间';
+
+-- ============================================================
+-- 2. regions 表
+-- ============================================================
+COMMENT ON TABLE regions IS '区域表：存储行政区域或监测点信息';
+COMMENT ON COLUMN regions.id IS '主键ID，自增';
+COMMENT ON COLUMN regions.name IS '区域名称（如"北京市"）';
+COMMENT ON COLUMN regions.code IS '区域编码（如行政区划代码 110000）';
+COMMENT ON COLUMN regions.region_type IS '区域类型：administrative（行政区）/ monitor_point（监测点）';
+COMMENT ON COLUMN regions.latitude IS '纬度（WGS84，单位：度）';
+COMMENT ON COLUMN regions.longitude IS '经度（WGS84，单位：度）';
+COMMENT ON COLUMN regions.elevation IS '海拔高度（单位：米）';
+COMMENT ON COLUMN regions.land_type IS '地表类型（如 urban、rural、forest、water）';
+COMMENT ON COLUMN regions.creator_id IS '创建者用户ID';
+COMMENT ON COLUMN regions.created_at IS '创建时间';
+COMMENT ON COLUMN regions.is_deleted IS '软删除标记：false=未删除，true=已删除';
+COMMENT ON COLUMN regions.deleted_at IS '删除时间';
+
+-- ============================================================
+-- 3. admin_boundaries 表
+-- ============================================================
+COMMENT ON TABLE admin_boundaries IS '行政边界表：存储区域的 GeoJSON 边界文件及几何数据';
+COMMENT ON COLUMN admin_boundaries.id IS '主键ID，自增';
+COMMENT ON COLUMN admin_boundaries.region_id IS '关联的区域ID';
+COMMENT ON COLUMN admin_boundaries.name IS '边界名称（如"北京市行政区划"）';
+COMMENT ON COLUMN admin_boundaries.geojson_file_path IS 'GeoJSON 文件在服务器上的存储路径';
+COMMENT ON COLUMN admin_boundaries.level IS '行政层级：province（省级）/ city（市级）/ district（区县级）';
+COMMENT ON COLUMN admin_boundaries.created_at IS '创建时间';
+
+-- ============================================================
+-- 4. weather_data 表
+-- ============================================================
+COMMENT ON TABLE weather_data IS '实时气象数据表：存储各区域的历史和实时气象观测数据';
+COMMENT ON COLUMN weather_data.id IS '主键ID，自增';
+COMMENT ON COLUMN weather_data.region_id IS '关联的区域ID';
+COMMENT ON COLUMN weather_data.temperature IS '温度（摄氏度）';
+COMMENT ON COLUMN weather_data.humidity IS '相对湿度（百分比，0~100）';
+COMMENT ON COLUMN weather_data.wind_speed IS '风速（米/秒）';
+COMMENT ON COLUMN weather_data.wind_direction IS '风向（如 N、NE、E 等方位）';
+COMMENT ON COLUMN weather_data.precipitation IS '降水量（毫米）';
+COMMENT ON COLUMN weather_data.observed_at IS '观测时间（数据采集时间）';
+COMMENT ON COLUMN weather_data.created_at IS '入库时间';
+COMMENT ON COLUMN weather_data.condition_text IS '天气现象描述（如"晴"、"多云"）';
+COMMENT ON COLUMN weather_data.condition_code IS '天气现象代码（和风天气图标代码）';
+COMMENT ON COLUMN weather_data.feels_like IS '体感温度（摄氏度）';
+COMMENT ON COLUMN weather_data.wind_scale IS '风力等级（0~17级）';
+COMMENT ON COLUMN weather_data.wind_gust IS '阵风风速（米/秒）';
+COMMENT ON COLUMN weather_data.precip_intensity IS '降水强度（毫米/小时）';
+COMMENT ON COLUMN weather_data.precip_type IS '降水类型（如 rain、snow）';
+COMMENT ON COLUMN weather_data.pressure IS '海平面气压（百帕 hPa）';
+COMMENT ON COLUMN weather_data.visibility IS '能见度（米）';
+COMMENT ON COLUMN weather_data.dew_point IS '露点温度（摄氏度）';
+COMMENT ON COLUMN weather_data.cloud_cover IS '云量（0~1，1 表示完全被云覆盖）';
+COMMENT ON COLUMN weather_data.uv_index IS '紫外线指数（0~15）';
+
+-- ============================================================
+-- 5. weather_forecast 表
+-- ============================================================
+COMMENT ON TABLE weather_forecast IS '天气预报表：存储每日天气预报（含白天/夜间详细预报）';
+COMMENT ON COLUMN weather_forecast.id IS '主键ID，自增';
+COMMENT ON COLUMN weather_forecast.region_id IS '关联的区域ID';
+COMMENT ON COLUMN weather_forecast.forecast_date IS '预报日期';
+COMMENT ON COLUMN weather_forecast.forecast_start_time IS '预报有效起始时间';
+COMMENT ON COLUMN weather_forecast.forecast_end_time IS '预报有效结束时间';
+COMMENT ON COLUMN weather_forecast.temp_max IS '当日最高温度（摄氏度）';
+COMMENT ON COLUMN weather_forecast.temp_min IS '当日最低温度（摄氏度）';
+COMMENT ON COLUMN weather_forecast.temp_avg IS '当日平均温度（摄氏度）';
+COMMENT ON COLUMN weather_forecast.uv_index_max IS '当日最大紫外线指数';
+COMMENT ON COLUMN weather_forecast.sunrise IS '日出时间';
+COMMENT ON COLUMN weather_forecast.sunset IS '日落时间';
+COMMENT ON COLUMN weather_forecast.moonrise IS '月升时间';
+COMMENT ON COLUMN weather_forecast.moonset IS '月落时间';
+COMMENT ON COLUMN weather_forecast.moon_phase IS '月相（如"满月"、"新月"）';
+COMMENT ON COLUMN weather_forecast.daytime_start IS '白天预报起始时间（约 07:00）';
+COMMENT ON COLUMN weather_forecast.daytime_end IS '白天预报结束时间（约 19:00）';
+COMMENT ON COLUMN weather_forecast.daytime_condition_text IS '白天天气现象描述';
+COMMENT ON COLUMN weather_forecast.daytime_condition_code IS '白天天气现象代码';
+COMMENT ON COLUMN weather_forecast.daytime_temp_max IS '白天最高温度';
+COMMENT ON COLUMN weather_forecast.daytime_temp_min IS '白天最低温度';
+COMMENT ON COLUMN weather_forecast.daytime_wind_degree IS '白天风向角度（0~360 度）';
+COMMENT ON COLUMN weather_forecast.daytime_wind_compass IS '白天风向方位（如 N、SE）';
+COMMENT ON COLUMN weather_forecast.daytime_wind_speed IS '白天风速（米/秒）';
+COMMENT ON COLUMN weather_forecast.daytime_wind_scale IS '白天风力等级';
+COMMENT ON COLUMN weather_forecast.daytime_wind_gust_max IS '白天最大阵风风速';
+COMMENT ON COLUMN weather_forecast.daytime_precip_amount IS '白天降水量（毫米）';
+COMMENT ON COLUMN weather_forecast.daytime_precip_probability IS '白天降水概率（0~1）';
+COMMENT ON COLUMN weather_forecast.daytime_precip_type IS '白天降水类型';
+COMMENT ON COLUMN weather_forecast.daytime_cloud_cover IS '白天云量（0~1）';
+COMMENT ON COLUMN weather_forecast.daytime_humidity IS '白天相对湿度（0~1）';
+COMMENT ON COLUMN weather_forecast.nighttime_start IS '夜间预报起始时间（约 19:00）';
+COMMENT ON COLUMN weather_forecast.nighttime_end IS '夜间预报结束时间（次日 07:00）';
+COMMENT ON COLUMN weather_forecast.nighttime_condition_text IS '夜间天气现象描述';
+COMMENT ON COLUMN weather_forecast.nighttime_condition_code IS '夜间天气现象代码';
+COMMENT ON COLUMN weather_forecast.nighttime_temp_max IS '夜间最高温度';
+COMMENT ON COLUMN weather_forecast.nighttime_temp_min IS '夜间最低温度';
+COMMENT ON COLUMN weather_forecast.nighttime_wind_degree IS '夜间风向角度';
+COMMENT ON COLUMN weather_forecast.nighttime_wind_compass IS '夜间风向方位';
+COMMENT ON COLUMN weather_forecast.nighttime_wind_speed IS '夜间风速（米/秒）';
+COMMENT ON COLUMN weather_forecast.nighttime_wind_scale IS '夜间风力等级';
+COMMENT ON COLUMN weather_forecast.nighttime_wind_gust_max IS '夜间最大阵风风速';
+COMMENT ON COLUMN weather_forecast.nighttime_precip_amount IS '夜间降水量（毫米）';
+COMMENT ON COLUMN weather_forecast.nighttime_precip_probability IS '夜间降水概率（0~1）';
+COMMENT ON COLUMN weather_forecast.nighttime_precip_type IS '夜间降水类型';
+COMMENT ON COLUMN weather_forecast.nighttime_cloud_cover IS '夜间云量（0~1）';
+COMMENT ON COLUMN weather_forecast.nighttime_humidity IS '夜间相对湿度（0~1）';
+COMMENT ON COLUMN weather_forecast.created_at IS '创建时间';
+COMMENT ON COLUMN weather_forecast.updated_at IS '最后更新时间（触发器自动维护）';
+
+-- ============================================================
+-- 6. raster_data 表
+-- ============================================================
+COMMENT ON TABLE raster_data IS '栅格数据表：存储 DEM、温度栅格、降水栅格等栅格文件';
+COMMENT ON COLUMN raster_data.id IS '主键ID，自增';
+COMMENT ON COLUMN raster_data.region_id IS '关联的区域ID';
+COMMENT ON COLUMN raster_data.data_type IS '栅格类型：dem（数字高程）/ temperature_grid（温度栅格）/ precipitation_grid（降水栅格）';
+COMMENT ON COLUMN raster_data.file_path IS '栅格文件存储路径';
+COMMENT ON COLUMN raster_data.name IS '栅格数据名称';
+COMMENT ON COLUMN raster_data.resolution IS '空间分辨率（单位：米）';
+COMMENT ON COLUMN raster_data.file_hash IS '文件哈希值（用于去重校验，如 MD5）';
+COMMENT ON COLUMN raster_data.uploaded_by IS '上传者用户ID';
+COMMENT ON COLUMN raster_data.upload_time IS '上传时间';
+
+-- ============================================================
+-- 7. user_download_record 表
+-- ============================================================
+COMMENT ON TABLE user_download_record IS '用户下载记录表：记录用户下载气象数据的操作';
+COMMENT ON COLUMN user_download_record.id IS '主键ID，自增';
+COMMENT ON COLUMN user_download_record.username IS '下载用户名';
+COMMENT ON COLUMN user_download_record.download_time IS '下载时间';
+COMMENT ON COLUMN user_download_record.download_area IS '下载数据所属区域名称';
+COMMENT ON COLUMN user_download_record.data_volume IS '下载数据量（单位：字节）';
+
+-- ============================================================
+-- 8. alert_rules 表
+-- ============================================================
+COMMENT ON TABLE alert_rules IS '预警规则表：定义气象预警的触发条件';
+COMMENT ON COLUMN alert_rules.id IS '主键ID，自增';
+COMMENT ON COLUMN alert_rules.rule_name IS '规则名称（如"暴雨红色预警"）';
+COMMENT ON COLUMN alert_rules.data_type IS '监测数据类型：precipitation（降水）/ temperature（温度）/ wind_speed（风速）';
+COMMENT ON COLUMN alert_rules.operator IS '比较操作符：> / < / >= / <= / =';
+COMMENT ON COLUMN alert_rules.threshold IS '触发阈值';
+COMMENT ON COLUMN alert_rules.alert_level IS '预警级别：红色 / 橙色 / 黄色';
+COMMENT ON COLUMN alert_rules.description IS '规则描述（提示用户如何防范）';
+COMMENT ON COLUMN alert_rules.is_active IS '是否启用该规则';
+COMMENT ON COLUMN alert_rules.created_at IS '创建时间';
+
+-- ============================================================
+-- 9. alert_records 表
+-- ============================================================
+COMMENT ON TABLE alert_records IS '预警记录表：存储实际触发的预警事件';
+COMMENT ON COLUMN alert_records.id IS '主键ID，自增';
+COMMENT ON COLUMN alert_records.region_id IS '触发预警的区域ID';
+COMMENT ON COLUMN alert_records.weather_data_id IS '触发预警的气象数据ID';
+COMMENT ON COLUMN alert_records.alert_rule_id IS '触发的预警规则ID';
+COMMENT ON COLUMN alert_records.triggered_value IS '实际触发值（如降水量 60mm）';
+COMMENT ON COLUMN alert_records.created_at IS '触发时间';
+COMMENT ON COLUMN alert_records.is_resolved IS '是否已处理：false=未处理，true=已处理';
+
+-- ============================================================
+-- 10. api_keys 表
+-- ============================================================
+COMMENT ON TABLE api_keys IS 'API 密钥表：用于第三方系统调用接口的鉴权';
+COMMENT ON COLUMN api_keys.id IS '主键ID，自增';
+COMMENT ON COLUMN api_keys.user_id IS '密钥所属用户ID';
+COMMENT ON COLUMN api_keys.api_key IS 'API 密钥（唯一，64位字符串）';
+COMMENT ON COLUMN api_keys.name IS '密钥名称（便于用户识别用途）';
+COMMENT ON COLUMN api_keys.created_at IS '创建时间';
+COMMENT ON COLUMN api_keys.expires_at IS '过期时间（NULL 表示永不过期）';
+COMMENT ON COLUMN api_keys.last_used_at IS '最后一次使用时间';
+
+-- ============================================================
+-- 11. stations 表
+-- ============================================================
+COMMENT ON TABLE stations IS '监测站表：存储气象监测站的地理位置和元数据';
+COMMENT ON COLUMN stations.id IS '主键ID，自增';
+COMMENT ON COLUMN stations.name IS '监测站名称';
+COMMENT ON COLUMN stations.location IS '监测站位置（PostGIS POINT 类型，SRID 4326）';
+COMMENT ON COLUMN stations.provider IS '数据提供方（如"中国气象局"）';
+COMMENT ON COLUMN stations.metadata IS '监测站扩展信息（JSONB），如设备型号、安装日期等';
+COMMENT ON COLUMN stations.created_at IS '创建时间';
+
+-- ============================================================
+-- 12. file_attachments 表
+-- ============================================================
+COMMENT ON TABLE file_attachments IS '文件附件表：存储系统通用文件附件（非栅格/非GeoJSON）';
+COMMENT ON COLUMN file_attachments.id IS '主键ID，自增';
+COMMENT ON COLUMN file_attachments.file_name IS '原始文件名';
+COMMENT ON COLUMN file_attachments.file_path IS '文件存储路径';
+COMMENT ON COLUMN file_attachments.upload_time IS '上传时间';
+COMMENT ON COLUMN file_attachments.checksum IS '文件校验和（如 MD5、SHA-256）';
+COMMENT ON COLUMN file_attachments.storage_provider IS '存储提供商（如 local、minio、oss）';
+
+-- ============================================================
+-- 13. weather_data_archive 表
+-- ============================================================
+COMMENT ON TABLE weather_data_archive IS '气象数据归档表（按时间分区）：存储历史气象数据';
+COMMENT ON COLUMN weather_data_archive.id IS '主键ID（与 observed_at 组成联合主键）';
+COMMENT ON COLUMN weather_data_archive.region_id IS '关联的区域ID';
+COMMENT ON COLUMN weather_data_archive.temperature IS '温度（摄氏度）';
+COMMENT ON COLUMN weather_data_archive.humidity IS '相对湿度（百分比）';
+COMMENT ON COLUMN weather_data_archive.wind_speed IS '风速（米/秒）';
+COMMENT ON COLUMN weather_data_archive.wind_direction IS '风向';
+COMMENT ON COLUMN weather_data_archive.precipitation IS '降水量（毫米）';
+COMMENT ON COLUMN weather_data_archive.observed_at IS '观测时间（分区键）';
+COMMENT ON COLUMN weather_data_archive.created_at IS '入库时间';
+
+--changeset admin:4 splitStatements:false endDelimiter:;
+--comment: 为 admin_boundaries 增加 file_hash 列，用于重复文件检测
+
+ALTER TABLE admin_boundaries
+    ADD COLUMN IF NOT EXISTS file_hash VARCHAR(32);
+
+COMMENT ON COLUMN admin_boundaries.file_hash IS 'GeoJSON 文件 MD5 哈希，用于重复检测';
+
+--changeset admin:5 splitStatements:false endDelimiter:;
+--comment: admin_boundaries 增加 bbox 四列和要素数量
+
+ALTER TABLE admin_boundaries
+    ADD COLUMN IF NOT EXISTS min_lon DECIMAL(10,6),
+    ADD COLUMN IF NOT EXISTS min_lat DECIMAL(10,6),
+    ADD COLUMN IF NOT EXISTS max_lon DECIMAL(10,6),
+    ADD COLUMN IF NOT EXISTS max_lat DECIMAL(10,6),
+    ADD COLUMN IF NOT EXISTS feature_count INTEGER DEFAULT 0;
+
+COMMENT ON COLUMN admin_boundaries.min_lon IS '边界外接矩形最小经度（WGS84）';
+COMMENT ON COLUMN admin_boundaries.min_lat IS '边界外接矩形最小纬度（WGS84）';
+COMMENT ON COLUMN admin_boundaries.max_lon IS '边界外接矩形最大经度（WGS84）';
+COMMENT ON COLUMN admin_boundaries.max_lat IS '边界外接矩形最大纬度（WGS84）';
+COMMENT ON COLUMN admin_boundaries.feature_count IS '要素数量（Polygon 个数）';

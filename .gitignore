@@ -1,0 +1,52 @@
+# ========== Java / Maven ==========
+target/
+*.class
+*.jar
+*.war
+*.ear
+!.mvn/wrapper/maven-wrapper.jar
+dependency-reduced-pom.xml
+
+# ========== IDE ==========
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# Eclipse
+.settings/
+.project
+.classpath
+.factorypath
+
+# VS Code
+.vscode/
+
+# ========== 日志 ==========
+*.log
+logs/
+log/
+
+# ========== 运行期数据（★ 你的项目必须忽略） ==========
+data/
+!data/.gitkeep
+
+# ========== 敏感配置 ==========
+# 如果你的 application.yml 里有和风天气 API Key，用 local 配置隔离
+application-local.yml
+application-local.yaml
+application-*.local.yml
+*.env
+.env
+
+# ========== 系统文件 ==========
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ========== 其他 ==========
+*.tmp
+*.bak
+*.swp
