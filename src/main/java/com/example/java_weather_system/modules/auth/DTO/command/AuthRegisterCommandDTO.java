@@ -18,10 +18,8 @@ public class AuthRegisterCommandDTO {
     private String password;
 
     @Email(message = "邮箱格式不正确")
-    @NotBlank(message = "邮箱不能为空")
     private String email;
 
-    @NotBlank(message = "电话不能为空")
     private String phone;
 
     private String gender;

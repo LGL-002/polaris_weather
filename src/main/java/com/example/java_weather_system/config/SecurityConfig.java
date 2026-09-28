@@ -2,8 +2,12 @@ package com.example.java_weather_system.config;
 
 import cn.hutool.core.text.AntPathMatcher;
 import com.example.java_weather_system.security.JwtAuthenticationFilter;
+import com.example.java_weather_system.security.handler.RestAccessDeniedHandler;
+import com.example.java_weather_system.security.handler.RestAuthenticationEntryPoint;
+import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -16,6 +20,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
+    @Resource
+    private RestAuthenticationEntryPoint restAuthenticationEntryPoint;
+    @Resource
+    private RestAccessDeniedHandler restAccessDeniedHandler;
     private static final AntPathMatcher antPathMatcher = new AntPathMatcher();
     private  static final String[] PUBLIC_PATHS = {
             "/",
@@ -41,6 +49,11 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(restAuthenticationEntryPoint)
+                        .accessDeniedHandler(restAccessDeniedHandler)
+                )
+                .cors(Customizer.withDefaults())
                 // 禁用CSRF保护 （API服务通常不需要）
                 .csrf(AbstractHttpConfigurer::disable)
                 // 配置会话管理为无状态（JWT需要）
@@ -49,6 +62,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 公开的路径，无需登录即可访问
                         .requestMatchers(PUBLIC_PATHS).permitAll()
+                        .requestMatchers("/swagger-ui/**","v3/api-docs/**").permitAll() //Swagger
+                        .requestMatchers("/static/**","/","/index.html").permitAll()
                         // 其他请求都需要认证
                         .anyRequest().authenticated()
                 )
