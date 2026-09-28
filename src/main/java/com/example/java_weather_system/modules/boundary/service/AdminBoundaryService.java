@@ -2,6 +2,7 @@ package com.example.java_weather_system.modules.boundary.service;
 
 import com.example.java_weather_system.common.response.PageResponseDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
+import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDetailResponseDTO;
 import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDownloadDTO;
@@ -53,4 +54,6 @@ public interface AdminBoundaryService {
      * </ul>
      */
     AdminBoundaryDownloadDTO downloadBoundary(Long id);
+
+    PageResponseDTO<AdminBoundaryResponseDTO> searchByBbox(AdminBoundarySpatialQueryDTO cmd);
 }

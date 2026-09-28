@@ -3,6 +3,7 @@ package com.example.java_weather_system.modules.boundary.controller;
 import com.example.java_weather_system.common.response.PageResponseDTO;
 import com.example.java_weather_system.common.response.Result;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
+import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDetailResponseDTO;
 import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDownloadDTO;
@@ -91,5 +92,20 @@ public class AdminBoundaryController {
                                 "filename*=UTF-8''" + encodedFilename)
                 .contentLength(dto.getSize())
                 .body(new ByteArrayResource(dto.getContent()));
+    }
+    /**
+     * 空间框选查询。
+     *
+     * <p>典型用法：前端地图拖动/缩放时，把当前视口的 bbox 传给后端，
+     * 返回该范围内的边界用于渲染。
+     *
+     * <pre>
+     * GET /admin-boundary/search?minLon=115.7&minLat=39.4&maxLon=117.4&maxLat=41.1
+     * </pre>
+     */
+    @GetMapping("/search")
+    public Result<PageResponseDTO<AdminBoundaryResponseDTO>> searchByBbox(
+            @Valid @ModelAttribute AdminBoundarySpatialQueryDTO cmd) {
+        return Result.success(adminBoundaryService.searchByBbox(cmd));
     }
 }

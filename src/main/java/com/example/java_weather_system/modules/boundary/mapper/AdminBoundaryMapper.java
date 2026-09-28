@@ -1,9 +1,12 @@
 package com.example.java_weather_system.modules.boundary.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.java_weather_system.modules.boundary.entity.AdminBoundary;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 @Mapper
@@ -18,4 +21,41 @@ public interface AdminBoundaryMapper extends BaseMapper<AdminBoundary> {
         WHERE id = #{id}
     """)
     int updateGeom(@Param("id") Long id, @Param("geojson") String geojson);
+
+
+    /**
+     * 空间框选：查询与给定矩形相交的所有边界。
+     *
+     * <p>两级过滤策略：
+     * <ol>
+     *     <li><b>B-tree 粗筛</b>：用 min_lon/max_lon/min_lat/max_lat 四列判断
+     *         "两个矩形是否有重叠"，走 {@code idx_admin_boundaries_bbox} 索引。
+     *         过滤掉 bbox 完全不相交的数据（占大多数）。</li>
+     *     <li><b>GIST 细筛</b>：用 {@code ST_Intersects} 做真正的几何相交判断，
+     *         走 {@code idx_admin_boundaries_geom} 索引。
+     *         过滤掉"bbox 相交但几何不相交"的假阳性。</li>
+     * </ol>
+     *
+     * <p>矩形重叠判断公式（不会写错的关键）：
+     * <pre>
+     *   两个矩形 A、B 相交 ⟺
+     *     A.minX &lt;= B.maxX  AND  A.maxX &gt;= B.minX  AND
+     *     A.minY &lt;= B.maxY  AND  A.maxY &gt;= B.minY
+     * </pre>
+     * 记忆法："我的左边 &lt;= 你的右边，我的右边 &gt;= 你的左边"。
+     * 这里 A = 数据库中的边界 bbox，B = 查询框 bbox。
+     */
+    @Select("""
+        SELECT *
+        FROM admin_boundaries
+        WHERE min_lon <= #{maxLon} AND max_lon >= #{minLon}
+          AND min_lat <= #{maxLat} AND max_lat >= #{minLat}
+          AND ST_Intersects(geom, ST_MakeEnvelope(#{minLon}, #{minLat}, #{maxLon}, #{maxLat}, 4326))
+        ORDER BY created_at DESC
+    """)
+    IPage<AdminBoundary> searchByBbox(Page<AdminBoundary> page,
+                                      @Param("minLon") double minLon,
+                                      @Param("minLat") double minLat,
+                                      @Param("maxLon") double maxLon,
+                                      @Param("maxLat") double maxLat);
 }

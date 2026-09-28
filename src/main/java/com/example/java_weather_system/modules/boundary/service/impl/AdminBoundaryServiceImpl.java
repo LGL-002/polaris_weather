@@ -2,6 +2,7 @@ package com.example.java_weather_system.modules.boundary.service.impl;
 
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.java_weather_system.common.exception.BusinessException;
 import com.example.java_weather_system.common.exception.ResultCode;
@@ -10,6 +11,7 @@ import com.example.java_weather_system.infrastructure.filehandler.FileMetadata;
 import com.example.java_weather_system.infrastructure.filehandler.FileUploadService;
 import com.example.java_weather_system.infrastructure.storage.StoredFile;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
+import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDetailResponseDTO;
 import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDownloadDTO;
@@ -255,6 +257,67 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
     }
 
     /**
+     * 空间框选查询：返回所有与指定矩形相交的边界。
+     *
+     * <p>两级过滤：bbox 四列 B-tree 粗筛 + ST_Intersects GIST 细筛。
+     * 详见 {@link AdminBoundaryMapper#searchByBbox}。
+     *
+     * <p>校验规则：
+     * <ul>
+     *     <li>minLon &lt; maxLon（DTO 注解管不了跨字段）</li>
+     *     <li>minLat &lt; maxLat</li>
+     *     <li>查询框面积 &gt; 0（防止退化成一个点）</li>
+     * </ul>
+     */
+    @Override
+    public PageResponseDTO<AdminBoundaryResponseDTO> searchByBbox(AdminBoundarySpatialQueryDTO cmd){
+        // ---------- 1. 跨字段校验 ----------
+        if (cmd.getMaxLat() <= cmd.getMinLat()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR,
+                    "MinLat必须小于MaxLat");
+        }
+        if (cmd.getMaxLon() <= cmd.getMinLon()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR,
+                    "MinLon必须小于MaxLon");
+        }
+        // ---------- 2. 分页 + 两级过滤 SQL ----------
+        Page<AdminBoundary> page = new Page<>(cmd.getPageNum(), cmd.getPageSize());
+        IPage<AdminBoundary> result = adminBoundaryMapper.searchByBbox(
+                page,
+                cmd.getMinLon(), cmd.getMinLat(),
+                cmd.getMaxLon(), cmd.getMaxLat()
+        );
+        // ---------- 3. 空结果直接返回 ----------
+        if (result.getRecords() == null || result.getRecords().isEmpty()) {
+            return new PageResponseDTO<>(
+                    List.of(), result.getTotal(),
+                    cmd.getPageNum(), cmd.getPageSize());
+        }
+        // ---------- 4. 批量补区域名（避免 N+1） ----------
+        Set<Long> regionIds = result.getRecords().stream()
+                .map(AdminBoundary::getRegionId)
+                .collect(Collectors.toSet());
+        // ★ listByIds 空集合会生成 IN () 语法错，必须判空
+        Map<Long, String> regionNameMap = regionIds.isEmpty()
+                ? Map.of()
+                : regionService.listByIds(regionIds).stream()
+                .collect(Collectors.toMap(Region::getId, Region::getName));
+
+        // ---------- 5. 实体 → DTO ----------
+        List<AdminBoundaryResponseDTO> list = result.getRecords().stream()
+                .map(e -> {
+                    AdminBoundaryResponseDTO dto = AdminBoundaryConvert.toResponseDTO(e);
+                    dto.setRegionName(regionNameMap.get(e.getRegionId()));
+                    return dto;
+                })
+                .toList();
+
+        return new PageResponseDTO<>(
+                list, result.getTotal(),
+                cmd.getPageNum(), cmd.getPageSize());
+    }
+
+    /**
      * 生成下载文件名。
      * 清洗掉文件名中不合法的字符（/ \ : * ? " < > |），避免响应头异常。
      */
@@ -267,4 +330,6 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         baseName = baseName.replaceAll("[\\\\/:*?\"<>|]", "_");
         return baseName + ".geojson";
     }
+
+
 }

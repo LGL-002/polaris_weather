@@ -85,7 +85,7 @@ public class RegionServiceImpl extends ServiceImpl<RegionMapper, Region> impleme
     public RegionCommonResponseDTO getRegion(RegionCreateCommandDTO commandDTO) {
         //构建查询条件
         LambdaQueryWrapper<Region> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(Region::getName, commandDTO.getName())
+        queryWrapper.like(Region::getName, commandDTO.getName())
                 .eq(Region::isDeleted, false);
         Region region = regionMapper.selectOne(queryWrapper);
         if (region == null){
