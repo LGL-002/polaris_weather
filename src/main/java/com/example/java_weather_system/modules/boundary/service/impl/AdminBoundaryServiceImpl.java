@@ -10,6 +10,7 @@ import com.example.java_weather_system.common.response.PageResponseDTO;
 import com.example.java_weather_system.infrastructure.filehandler.FileMetadata;
 import com.example.java_weather_system.infrastructure.filehandler.FileUploadService;
 import com.example.java_weather_system.infrastructure.storage.StoredFile;
+import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryContainsQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
@@ -315,6 +316,51 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         return new PageResponseDTO<>(
                 list, result.getTotal(),
                 cmd.getPageNum(), cmd.getPageSize());
+    }
+
+    /**
+     * 点所属区域查询：返回所有包含该点的行政边界。
+     *
+     * <p>与列表查询的区别：
+     * <ul>
+     *     <li>列表查询走 B-tree + 分页</li>
+     *     <li>点查询走 GIST 空间索引，不分页（点所属的层级数量有限，一般 ≤ 5 条）</li>
+     * </ul>
+     *
+     * <p>返回结果按 省 → 市 → 区 排序，方便前端按层级展示。
+     */
+    @Override
+    public List<AdminBoundaryResponseDTO> findByPoint(AdminBoundaryContainsQueryDTO cmd) {
+        log.info("点所属区域查询: lon={}, lat={}, level={}",
+                cmd.getLon(), cmd.getLat(), cmd.getLevel());
+
+        // 1. 空间查询
+        List<AdminBoundary> list = adminBoundaryMapper.findByPoint(
+                cmd.getLon(), cmd.getLat(), cmd.getLevel());
+
+        // 2. 空结果直接返回（点落在无边界区域是正常情况，不抛异常）
+        if (list.isEmpty()) {
+            return List.of();
+        }
+
+        // 3. 批量补区域名（避免 N+1）
+        Set<Long> regionIds = list.stream()
+                .map(AdminBoundary::getRegionId)
+                .collect(Collectors.toSet());
+
+        Map<Long, String> regionNameMap = regionIds.isEmpty()
+                ? Map.of()
+                : regionService.listByIds(regionIds).stream()
+                .collect(Collectors.toMap(Region::getId, Region::getName));
+
+        // 4. 实体 → DTO
+        return list.stream()
+                .map(e -> {
+                    AdminBoundaryResponseDTO dto = AdminBoundaryConvert.toResponseDTO(e);
+                    dto.setRegionName(regionNameMap.get(e.getRegionId()));
+                    return dto;
+                })
+                .toList();
     }
 
     /**

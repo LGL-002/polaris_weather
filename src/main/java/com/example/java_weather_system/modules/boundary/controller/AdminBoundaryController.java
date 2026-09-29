@@ -2,6 +2,7 @@ package com.example.java_weather_system.modules.boundary.controller;
 
 import com.example.java_weather_system.common.response.PageResponseDTO;
 import com.example.java_weather_system.common.response.Result;
+import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryContainsQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 @RestController
 @RequestMapping("/admin-boundary")
@@ -36,6 +38,7 @@ public class AdminBoundaryController {
     ) {
         return Result.success(adminBoundaryService.upload(file,commandDTO));
     }
+
     /**
      * 分页查询边界列表（元数据）。
      *
@@ -50,7 +53,7 @@ public class AdminBoundaryController {
     /**
      * 查询边界详情（含完整 GeoJSON，供前端地图渲染）。
      */
-    @GetMapping("/{id}")
+    @GetMapping("/{id:\\d+}")
     public Result<AdminBoundaryDetailResponseDTO> getBoundaryDetail(
             @PathVariable("id") Long id) {
         return Result.success(adminBoundaryService.getBoundaryDetail(id));
@@ -60,12 +63,13 @@ public class AdminBoundaryController {
      * 硬删除边界（同时删除 DB 记录和磁盘文件）。
      * 仅管理员可调用。
      */
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/{id:\\d+}")
     @PreAuthorize("hasRole('admin')")
     public Result<Void> deleteBoundary(@PathVariable("id") Long id) {
         adminBoundaryService.deleteBoundary(id);
         return Result.success();
     }
+
     /**
      * 下载原始 GeoJSON 文件。
      * <p>响应头设计:
@@ -75,7 +79,7 @@ public class AdminBoundaryController {
      *     <li>{@code Content-Length} 让浏览器显示下载进度</li>
      * </ul>
      */
-    @GetMapping("/{id}/download")
+    @GetMapping("/{id:\\d+}/download")
     public ResponseEntity<Resource> downloadBoundary(@PathVariable("id") Long id) {
         AdminBoundaryDownloadDTO dto = adminBoundaryService.downloadBoundary(id);
 
@@ -93,6 +97,7 @@ public class AdminBoundaryController {
                 .contentLength(dto.getSize())
                 .body(new ByteArrayResource(dto.getContent()));
     }
+
     /**
      * 空间框选查询。
      *
@@ -107,5 +112,23 @@ public class AdminBoundaryController {
     public Result<PageResponseDTO<AdminBoundaryResponseDTO>> searchByBbox(
             @Valid @ModelAttribute AdminBoundarySpatialQueryDTO cmd) {
         return Result.success(adminBoundaryService.searchByBbox(cmd));
+    }
+
+    /**
+     * 点所属区域查询。
+     *
+     * <p>典型场景：前端点击地图，反查该点属于哪些行政边界。
+     *
+     * <pre>
+     * GET /admin-boundary/contains?lon=116.4&lat=39.9
+     * GET /admin-boundary/contains?lon=116.4&lat=39.9&level=city
+     * </pre>
+     *
+     * <p>返回结果按 省 → 市 → 区 排序，前端按顺序展示即可。
+     */
+    @GetMapping("/contains")
+    public Result<List<AdminBoundaryResponseDTO>> findByPoint(
+            @Valid @ModelAttribute AdminBoundaryContainsQueryDTO cmd) {
+        return Result.success(adminBoundaryService.findByPoint(cmd));
     }
 }

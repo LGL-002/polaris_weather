@@ -9,6 +9,8 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.util.List;
+
 @Mapper
 public interface AdminBoundaryMapper extends BaseMapper<AdminBoundary> {
     /**
@@ -58,4 +60,37 @@ public interface AdminBoundaryMapper extends BaseMapper<AdminBoundary> {
                                       @Param("minLat") double minLat,
                                       @Param("maxLon") double maxLon,
                                       @Param("maxLat") double maxLat);
+
+    /**
+     * 点所属区域查询：返回所有包含该点的边界。
+     *
+     * <p>为什么用 {@code ST_Intersects} 而不是 {@code ST_Contains}？
+     * 见类注释：边界线上的点用 ST_Contains 会漏，ST_Intersects 语义更宽容。
+     *
+     * <p>SQL 走 {@code idx_admin_boundaries_geom} GIST 索引：
+     * PostGIS 先做 bbox 相交判断（索引层），再做精确的几何判断（过滤层），
+     * 等价于我们自己写的两级过滤，但由 PostGIS 内部完成。
+     *
+     * <p>排序：省 → 市 → 区，方便前端按层级展示。
+     */
+    @Select("""
+        <script>
+        SELECT * FROM admin_boundaries
+        WHERE ST_Intersects(geom, ST_SetSRID(ST_Point(#{lon}, #{lat}), 4326))
+        <if test="level != null and level != ''">
+            AND level = #{level}
+        </if>
+        ORDER BY
+            CASE level
+                WHEN 'province' THEN 1
+                WHEN 'city'     THEN 2
+                WHEN 'district' THEN 3
+                ELSE 4
+            END,
+            created_at DESC
+        </script>
+    """)
+    List<AdminBoundary> findByPoint(@Param("lon") double lon,
+                                    @Param("lat") double lat,
+                                    @Param("level") String level);
 }

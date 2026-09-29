@@ -1,6 +1,7 @@
 package com.example.java_weather_system.modules.boundary.service;
 
 import com.example.java_weather_system.common.response.PageResponseDTO;
+import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryContainsQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
@@ -8,6 +9,8 @@ import com.example.java_weather_system.modules.boundary.DTO.response.AdminBounda
 import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDownloadDTO;
 import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryResponseDTO;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 
 public interface AdminBoundaryService {
     /**
@@ -56,4 +59,6 @@ public interface AdminBoundaryService {
     AdminBoundaryDownloadDTO downloadBoundary(Long id);
 
     PageResponseDTO<AdminBoundaryResponseDTO> searchByBbox(AdminBoundarySpatialQueryDTO cmd);
+
+    List<AdminBoundaryResponseDTO> findByPoint(AdminBoundaryContainsQueryDTO cmd);
 }
