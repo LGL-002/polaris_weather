@@ -5,9 +5,8 @@ import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundar
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDetailResponseDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDownloadDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryResponseDTO;
+import com.example.java_weather_system.modules.boundary.DTO.response.*;
+import com.example.java_weather_system.modules.boundary.mapper.AdminBoundaryMapper;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -58,7 +57,47 @@ public interface AdminBoundaryService {
      */
     AdminBoundaryDownloadDTO downloadBoundary(Long id);
 
+    /**
+     * 空间框选查询：返回所有与指定矩形相交的边界。
+     *
+     * <p>两级过滤：bbox 四列 B-tree 粗筛 + ST_Intersects GIST 细筛。
+     * 详见 {@link AdminBoundaryMapper#searchByBbox}。
+     *
+     * <p>校验规则：
+     * <ul>
+     *     <li>minLon &lt; maxLon（DTO 注解管不了跨字段）</li>
+     *     <li>minLat &lt; maxLat</li>
+     *     <li>查询框面积 &gt; 0（防止退化成一个点）</li>
+     * </ul>
+     */
     PageResponseDTO<AdminBoundaryResponseDTO> searchByBbox(AdminBoundarySpatialQueryDTO cmd);
 
+    /**
+     * 点所属区域查询：返回所有包含该点的行政边界。
+     *
+     * <p>与列表查询的区别：
+     * <ul>
+     *     <li>列表查询走 B-tree + 分页</li>
+     *     <li>点查询走 GIST 空间索引，不分页（点所属的层级数量有限，一般 ≤ 5 条）</li>
+     * </ul>
+     *
+     * <p>返回结果按 省 → 市 → 区 排序，方便前端按层级展示。
+     */
     List<AdminBoundaryResponseDTO> findByPoint(AdminBoundaryContainsQueryDTO cmd);
+
+    /**
+     * 计算边界面积，返回单位结果。
+     */
+    public AdminBoundaryAreaResponseDTO calculateArea(Long id);
+
+    /**
+     * 校验边界几何是否有效。
+     *
+     * <p>为什么需要校验？GeoJSON 规范允许"自相交多边形"等无效几何，
+     * 会导致面积计算错误、空间判断异常、GeoServer 发布失败。
+     *
+     * <p>PostGIS 提供 {@code ST_MakeValid} 可自动修复，但修复结果可能不符合预期，
+     * 所以本接口只诊断不修复，让用户用 QGIS 手动处理。
+     */
+    public AdminBoundaryValidityResponseDTO validateGeometry(Long id);
 }

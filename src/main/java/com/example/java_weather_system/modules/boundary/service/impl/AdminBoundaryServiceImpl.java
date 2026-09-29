@@ -14,11 +14,10 @@ import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundar
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDetailResponseDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDownloadDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryResponseDTO;
+import com.example.java_weather_system.modules.boundary.DTO.response.*;
 import com.example.java_weather_system.modules.boundary.convert.AdminBoundaryConvert;
 import com.example.java_weather_system.modules.boundary.entity.AdminBoundary;
+import com.example.java_weather_system.modules.boundary.enumClass.GeometryValidityReason;
 import com.example.java_weather_system.modules.boundary.mapper.AdminBoundaryMapper;
 import com.example.java_weather_system.modules.boundary.service.AdminBoundaryService;
 import com.example.java_weather_system.modules.region.entity.Region;
@@ -257,19 +256,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
                 .build();
     }
 
-    /**
-     * 空间框选查询：返回所有与指定矩形相交的边界。
-     *
-     * <p>两级过滤：bbox 四列 B-tree 粗筛 + ST_Intersects GIST 细筛。
-     * 详见 {@link AdminBoundaryMapper#searchByBbox}。
-     *
-     * <p>校验规则：
-     * <ul>
-     *     <li>minLon &lt; maxLon（DTO 注解管不了跨字段）</li>
-     *     <li>minLat &lt; maxLat</li>
-     *     <li>查询框面积 &gt; 0（防止退化成一个点）</li>
-     * </ul>
-     */
+    //空间框选查询
     @Override
     public PageResponseDTO<AdminBoundaryResponseDTO> searchByBbox(AdminBoundarySpatialQueryDTO cmd){
         // ---------- 1. 跨字段校验 ----------
@@ -318,17 +305,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
                 cmd.getPageNum(), cmd.getPageSize());
     }
 
-    /**
-     * 点所属区域查询：返回所有包含该点的行政边界。
-     *
-     * <p>与列表查询的区别：
-     * <ul>
-     *     <li>列表查询走 B-tree + 分页</li>
-     *     <li>点查询走 GIST 空间索引，不分页（点所属的层级数量有限，一般 ≤ 5 条）</li>
-     * </ul>
-     *
-     * <p>返回结果按 省 → 市 → 区 排序，方便前端按层级展示。
-     */
+    //点所属区域查询
     @Override
     public List<AdminBoundaryResponseDTO> findByPoint(AdminBoundaryContainsQueryDTO cmd) {
         log.info("点所属区域查询: lon={}, lat={}, level={}",
@@ -363,6 +340,80 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
                 .toList();
     }
 
+    //边界面积统计
+    @Override
+    public AdminBoundaryAreaResponseDTO calculateArea(Long id) {
+        // 1. 查实体
+        AdminBoundary entity = adminBoundaryMapper.selectById(id);
+        if (entity == null) {
+            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND);
+        }
+
+        // 2. 一次 SQL 拿 面积 + 校验
+        Map<String, Object> row = adminBoundaryMapper.calculateAreaWithValidity(id);
+        if (row == null || row.get("aream2") == null) {
+            log.warn("边界几何为空，无法计算面积: id={}", id);
+            throw new BusinessException(ResultCode.FILE_NOT_FOUND,
+                    "边界几何数据缺失，请重新上传");
+        }
+
+        // 3. 拆解结果（注意 key 全小写）
+        System.out.println(row.get("aream2"));
+        Double areaM2 = ((Number) row.get("aream2")).doubleValue();
+        Boolean valid = (Boolean) row.get("valid");
+        String reason = (String) row.get("reason");
+
+        // 4. 枚举翻译中文
+        GeometryValidityReason validity = GeometryValidityReason.fromReason(reason);
+
+        if (!Boolean.TRUE.equals(valid)) {
+            log.warn("边界几何无效，面积可能失真: id={}, reason={}", id, reason);
+        }
+        return AdminBoundaryAreaResponseDTO.builder()
+                .id(entity.getId())
+                .name(entity.getName())
+                .areaM2(areaM2)
+                .geometryValid(valid)
+                .validityMessage(Boolean.TRUE.equals(valid) ? null : validity.getMessage())
+                .build();
+    }
+
+    @Override
+    public AdminBoundaryValidityResponseDTO validateGeometry(Long id) {
+        // 1. 查实体
+        AdminBoundary entity = adminBoundaryMapper.selectById(id);
+        if (entity == null) {
+            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND);
+        }
+
+        // 2. 校验
+        Map<String, Object> result = adminBoundaryMapper.validateGeometry(id);
+        if (result == null || result.get("valid") == null) {
+            log.warn("边界几何为空，无法校验: id={}", id);
+            throw new BusinessException(ResultCode.FILE_NOT_FOUND,
+                    "边界几何数据缺失，请重新上传");
+        }
+
+        Boolean valid = (Boolean) result.get("valid");
+        String reason = (String) result.get("reason");
+        String geomType = adminBoundaryMapper.getGeometryType(id);
+
+        // 3. ★ 枚举替代 toFriendlyMessage
+        GeometryValidityReason validity = GeometryValidityReason.fromReason(reason);
+
+        // 4. 组装
+        return AdminBoundaryValidityResponseDTO.builder()
+                .id(entity.getId())
+                .name(entity.getName())
+                .valid(valid)
+                .reason(reason)
+                .message(validity.getMessage())
+                .geomType(geomType)
+                .featureCount(entity.getFeatureCount())
+                .bbox(AdminBoundaryConvert.toBbox(entity))
+                .build();
+    }
+    //私有方法
     /**
      * 生成下载文件名。
      * 清洗掉文件名中不合法的字符（/ \ : * ? " < > |），避免响应头异常。

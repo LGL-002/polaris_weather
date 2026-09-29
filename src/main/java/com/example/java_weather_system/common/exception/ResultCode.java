@@ -41,6 +41,8 @@ public enum ResultCode {
     DB_ERROR("10005", "数据库操作异常"),
     /** 缓存异常 */
     CACHE_ERROR("10006", "缓存操作异常"),
+    /** 接口不存在 */
+    INTERFACE_ERROR("10007","接口不存在"),
     /** 未知异常 */
     UNKNOWN_ERROR("10999", "未知异常，请联系管理员"),
 

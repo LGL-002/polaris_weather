@@ -6,9 +6,7 @@ import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundar
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryQueryCommandDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundarySpatialQueryDTO;
 import com.example.java_weather_system.modules.boundary.DTO.command.AdminBoundaryUploadCommandDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDetailResponseDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryDownloadDTO;
-import com.example.java_weather_system.modules.boundary.DTO.response.AdminBoundaryResponseDTO;
+import com.example.java_weather_system.modules.boundary.DTO.response.*;
 import com.example.java_weather_system.modules.boundary.service.AdminBoundaryService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -130,5 +128,33 @@ public class AdminBoundaryController {
     public Result<List<AdminBoundaryResponseDTO>> findByPoint(
             @Valid @ModelAttribute AdminBoundaryContainsQueryDTO cmd) {
         return Result.success(adminBoundaryService.findByPoint(cmd));
+    }
+
+    /**
+     * 计算边界面积。
+     *
+     * <pre>
+     * GET /admin-boundary/1/area
+     * </pre>
+     *
+     * <p>返回多单位面积（平方米、平方公里、公顷、亩）。
+     */
+    @GetMapping("/{id:\\d+}/area")
+    public Result<AdminBoundaryAreaResponseDTO> calculateArea(@PathVariable("id") Long id) {
+        return Result.success(adminBoundaryService.calculateArea(id));
+    }
+
+    /**
+     * 校验边界几何有效性。
+     *
+     * <pre>
+     * GET /admin-boundary/1/validate
+     * </pre>
+     *
+     * <p>返回有效性和原因，供管理员排查上传的 GeoJSON 是否有几何问题。
+     */
+    @GetMapping("/{id:\\d+}/validate")
+    public Result<AdminBoundaryValidityResponseDTO> validateGeometry(@PathVariable("id") Long id) {
+        return Result.success(adminBoundaryService.validateGeometry(id));
     }
 }

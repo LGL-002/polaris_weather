@@ -10,6 +10,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -46,6 +47,7 @@ public class GlobalExceptionHandler {
         return Result.error(ResultCode.PARAM_MISSING.getCode(),
                 "缺少参数: " + e.getParameterName(), null);
     }
+
     /**
      * 处理 JSON 解析失败
      * 触发时机：请求体 JSON 格式错误
@@ -56,6 +58,7 @@ public class GlobalExceptionHandler {
         return Result.error(ResultCode.JSON_PARSE_ERROR.getCode(),
                 ResultCode.JSON_PARSE_ERROR.getMessage(), null);
     }
+
     /**
      * 处理请求方法不匹配
      * 触发时机：GET 请求映射到 POST 方法
@@ -66,6 +69,7 @@ public class GlobalExceptionHandler {
         return Result.error(ResultCode.PARAM_ERROR.getCode(),
                 "不支持的请求方法: " + e.getMethod(), null);
     }
+
     /**
      * 处理资源未找到
      * 触发时机：访问不存在的静态资源
@@ -75,6 +79,7 @@ public class GlobalExceptionHandler {
         log.warn("资源未找到: {}", e.getResourcePath());
         return Result.error(ResultCode.PARAM_ERROR.getCode(), "参数错误", null);
     }
+
     /**
      * 处理业务异常（核心）
      * 触发时机：Service 层主动 throw new BusinessException(...)
@@ -84,6 +89,7 @@ public class GlobalExceptionHandler {
         log.warn("业务异常: code={}, message={}", e.getCode(), e.getMessage());
         return Result.error(e.getCode(), e.getMessage(), e.getData());
     }
+
     // ==================== 权限异常（新增！） ====================
     @ExceptionHandler(AccessDeniedException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)

@@ -62,6 +62,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 公开的路径，无需登录即可访问
                         .requestMatchers(PUBLIC_PATHS).permitAll()
+                        .requestMatchers("/error").permitAll()// 放行 Spring Boot 内部错误分发路径
                         .requestMatchers("/swagger-ui/**","v3/api-docs/**").permitAll() //Swagger
                         .requestMatchers("/static/**","/","/index.html").permitAll()
                         // 其他请求都需要认证

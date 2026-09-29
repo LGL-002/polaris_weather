@@ -10,6 +10,7 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
+import java.util.Map;
 
 @Mapper
 public interface AdminBoundaryMapper extends BaseMapper<AdminBoundary> {
@@ -93,4 +94,72 @@ public interface AdminBoundaryMapper extends BaseMapper<AdminBoundary> {
     List<AdminBoundary> findByPoint(@Param("lon") double lon,
                                     @Param("lat") double lat,
                                     @Param("level") String level);
+
+    /**
+     * 计算边界面积（平方米）。
+     *
+     * <p>关键：{@code geom::geography} 转换，让 ST_Area 返回平方米而不是平方度。
+     *
+     * <p>geom 为 NULL 时返回 NULL，Service 层需判空。
+     */
+    @Select("""
+        SELECT ST_Area(geom::geography)
+        FROM admin_boundaries
+        WHERE id = #{id}
+    """)
+    Double calculateArea(@Param("id") Long id);
+
+    /**
+     * 获取几何类型（用于校验结果展示）。
+     * 返回如 "ST_MultiPolygon"，NULL 时返回 NULL。
+     */
+    @Select("""
+        SELECT ST_GeometryType(geom)
+        FROM admin_boundaries
+        WHERE id = #{id}
+    """)
+    String getGeometryType(@Param("id") Long id);
+
+    /**
+     * 校验几何有效性。
+     *
+     * <p>返回 Map 包含两个 key：
+     * <ul>
+     *     <li>{@code valid}：Boolean</li>
+     *     <li>{@code reason}：String，如 "Valid Geometry" 或 "Self-intersection[...]"</li>
+     * </ul>
+     *
+     * <p>一次查询拿两个值，避免两次 DB 往返。
+     */
+    @Select("""
+        SELECT
+            ST_IsValid(geom)              AS valid,
+            ST_IsValidReason(geom)        AS reason
+        FROM admin_boundaries
+        WHERE id = #{id}
+    """)
+    Map<String, Object> validateGeometry(@Param("id") Long id);
+
+    /**
+     * 一次查询同时拿：面积 + 有效性 + 原因 + 几何类型。
+     * <p>返回的 Map key：
+     * <ul>
+     *     <li>{@code aream2}    Double 面积（平方米）</li>
+     *     <li>{@code valid}     Boolean 是否有效</li>
+     *     <li>{@code reason}    String  ST_IsValidReason 原始输出</li>
+     *     <li>{@code geomtype}  String  ST_GeometryType</li>
+     * </ul>
+     *
+     * <p>⚠️ PostgreSQL 会把列名转小写，所以 key 用全小写。
+     */
+    @Select("""
+    SELECT
+        ST_Area(geom::geography) AS areaM2,
+        ST_IsValid(geom)         AS valid,
+        ST_IsValidReason(geom)   AS reason,
+        ST_GeometryType(geom)    AS geomType
+    FROM admin_boundaries
+    WHERE id = #{id}
+""")
+    Map<String, Object> calculateAreaWithValidity(@Param("id") Long id);
 }
