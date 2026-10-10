@@ -88,7 +88,7 @@ public interface AdminBoundaryService {
     /**
      * 计算边界面积，返回单位结果。
      */
-    public AdminBoundaryAreaResponseDTO calculateArea(Long id);
+    AdminBoundaryAreaResponseDTO calculateArea(Long id);
 
     /**
      * 校验边界几何是否有效。
@@ -99,5 +99,5 @@ public interface AdminBoundaryService {
      * <p>PostGIS 提供 {@code ST_MakeValid} 可自动修复，但修复结果可能不符合预期，
      * 所以本接口只诊断不修复，让用户用 QGIS 手动处理。
      */
-    public AdminBoundaryValidityResponseDTO validateGeometry(Long id);
+    AdminBoundaryValidityResponseDTO validateGeometry(Long id);
 }

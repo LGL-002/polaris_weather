@@ -31,10 +31,12 @@ public class GeoJsonFileHandler implements FileTypeHandler {
         String lower = originalName.toLowerCase();
         return lower.endsWith(".geojson") || lower.endsWith(".json");
     }
+
     @Override
     public String getType() {
         return "geojson";
     }
+
     @Override
     public FileMetadata validateAndParse(byte[] content, String originalName) {
         // 1.解析成树

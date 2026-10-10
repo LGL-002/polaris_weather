@@ -60,4 +60,12 @@ app:
   storage:
     root-dir: ./data/uploads
     type: local
+  geoserver:
+    url: http://localhost:8080/geoserver
+    user: admin
+    password: geoserver
+    workspace: polaris
+    connect-timeout: 5s
+    read-timeout: 30s
+    auto-init: true
 

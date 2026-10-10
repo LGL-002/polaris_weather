@@ -620,3 +620,111 @@ COMMENT ON COLUMN admin_boundaries.min_lat IS '边界外接矩形最小纬度（
 COMMENT ON COLUMN admin_boundaries.max_lon IS '边界外接矩形最大经度（WGS84）';
 COMMENT ON COLUMN admin_boundaries.max_lat IS '边界外接矩形最大纬度（WGS84）';
 COMMENT ON COLUMN admin_boundaries.feature_count IS '要素数量（Polygon 个数）';
+
+--changeset admin:6 splitStatements:false endDelimiter:;
+--comment: 创建 layer_metadata 统一图层目录表 + 插入天地图初始数据
+
+-- ============================================================
+-- 1. 建表
+-- ============================================================
+CREATE TABLE IF NOT EXISTS layer_metadata (
+                                              id              BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                              layer_key       VARCHAR(128) UNIQUE NOT NULL,
+                                              display_name    VARCHAR(255) NOT NULL,
+                                              description     TEXT,
+                                              category        VARCHAR(50),
+                                              layer_type      VARCHAR(20) NOT NULL,
+                                              source_type     VARCHAR(20) NOT NULL,
+                                              workspace       VARCHAR(50),
+                                              layer_name      VARCHAR(128),
+                                              wms_url         VARCHAR(500),
+                                              geojson_url     VARCHAR(500),
+                                              tile_url        VARCHAR(500),
+                                              min_lon         DECIMAL(10,6),
+                                              min_lat         DECIMAL(10,6),
+                                              max_lon         DECIMAL(10,6),
+                                              max_lat         DECIMAL(10,6),
+                                              min_zoom        INTEGER DEFAULT 0,
+                                              max_zoom        INTEGER DEFAULT 22,
+                                              display_order   INTEGER DEFAULT 0,
+                                              default_opacity DECIMAL(3,2) DEFAULT 1.00,
+                                              default_visible BOOLEAN DEFAULT FALSE,
+                                              style_config    JSONB,
+                                              region_id       BIGINT,
+                                              created_by      BIGINT,
+                                              created_at      TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                                              updated_at      TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                                              is_deleted      BOOLEAN DEFAULT FALSE,
+                                              deleted_at      TIMESTAMPTZ,
+                                              CONSTRAINT fk_layer_region  FOREIGN KEY (region_id)  REFERENCES regions(id) ON DELETE SET NULL,
+                                              CONSTRAINT fk_layer_creator FOREIGN KEY (created_by) REFERENCES users(id)   ON DELETE SET NULL,
+                                              CONSTRAINT chk_layer_type   CHECK (layer_type IN ('vector', 'raster', 'tile')),
+                                              CONSTRAINT chk_source_type  CHECK (source_type IN ('postgis', 'geoserver', 'tianditu', 'xyz'))
+);
+
+-- ============================================================
+-- 2. 索引
+-- ============================================================
+CREATE INDEX IF NOT EXISTS idx_layer_metadata_category ON layer_metadata(category);
+CREATE INDEX IF NOT EXISTS idx_layer_metadata_type     ON layer_metadata(layer_type);
+CREATE INDEX IF NOT EXISTS idx_layer_metadata_source   ON layer_metadata(source_type);
+CREATE INDEX IF NOT EXISTS idx_layer_metadata_region   ON layer_metadata(region_id);
+CREATE INDEX IF NOT EXISTS idx_layer_metadata_order    ON layer_metadata(display_order DESC);
+CREATE INDEX IF NOT EXISTS idx_layer_metadata_style    ON layer_metadata USING gin (style_config);
+
+-- ============================================================
+-- 3. 中文注释
+-- ============================================================
+COMMENT ON TABLE  layer_metadata IS '统一图层目录：前端通过 GET /layers 拿到所有可加载图层的元数据';
+COMMENT ON COLUMN layer_metadata.layer_key       IS '唯一标识，格式 {workspace}:{layerName}';
+COMMENT ON COLUMN layer_metadata.display_name    IS '前端显示的图层名';
+COMMENT ON COLUMN layer_metadata.category        IS '分类：base / boundary / weather / imagery';
+COMMENT ON COLUMN layer_metadata.layer_type      IS '图层类型：vector / raster / tile';
+COMMENT ON COLUMN layer_metadata.source_type     IS '数据源：postgis / geoserver / tianditu / xyz';
+COMMENT ON COLUMN layer_metadata.wms_url         IS 'WMS 服务地址';
+COMMENT ON COLUMN layer_metadata.geojson_url     IS 'GeoJSON 拉取地址';
+COMMENT ON COLUMN layer_metadata.tile_url        IS 'XYZ 瓦片模板，含 {z}/{x}/{y}';
+COMMENT ON COLUMN layer_metadata.min_zoom        IS '最小可见缩放级别';
+COMMENT ON COLUMN layer_metadata.max_zoom        IS '最大可见缩放级别';
+COMMENT ON COLUMN layer_metadata.display_order   IS '图层叠加顺序，值越大越上层';
+COMMENT ON COLUMN layer_metadata.default_opacity IS '默认透明度 0.00~1.00';
+COMMENT ON COLUMN layer_metadata.default_visible IS '是否默认显示';
+COMMENT ON COLUMN layer_metadata.style_config    IS '前端样式配置（JSONB）';
+COMMENT ON COLUMN layer_metadata.region_id       IS '关联的业务区域';
+COMMENT ON COLUMN layer_metadata.is_deleted      IS '软删除标记';
+
+-- ============================================================
+-- 4. 初始数据：天地图 3 个底图（key 从 liquibase 参数注入）
+-- ============================================================
+INSERT INTO layer_metadata (
+    layer_key, display_name, description, category,
+    layer_type, source_type, tile_url,
+    min_zoom, max_zoom, display_order, default_opacity, default_visible
+) SELECT
+      'tianditu:vec', '天地图矢量底图', '天地图官方矢量底图', 'base',
+      'tile', 'tianditu',
+      'https://t0.tianditu.gov.cn/vec_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=vec&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${TIANDITU_KEY}',
+      1, 18, 0, 1.0, TRUE
+WHERE NOT EXISTS (SELECT 1 FROM layer_metadata WHERE layer_key = 'tianditu:vec');
+
+INSERT INTO layer_metadata (
+    layer_key, display_name, description, category,
+    layer_type, source_type, tile_url,
+    min_zoom, max_zoom, display_order, default_opacity, default_visible
+) SELECT
+      'tianditu:img', '天地图影像底图', '天地图官方卫星影像', 'base',
+      'tile', 'tianditu',
+      'https://t0.tianditu.gov.cn/img_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=img&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${TIANDITU_KEY}',
+      1, 18, 1, 1.0, FALSE
+WHERE NOT EXISTS (SELECT 1 FROM layer_metadata WHERE layer_key = 'tianditu:img');
+
+INSERT INTO layer_metadata (
+    layer_key, display_name, description, category,
+    layer_type, source_type, tile_url,
+    min_zoom, max_zoom, display_order, default_opacity, default_visible
+) SELECT
+      'tianditu:cia', '天地图注记', '中文注记，叠加在影像上', 'base',
+      'tile', 'tianditu',
+      'https://t0.tianditu.gov.cn/cia_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=cia&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${TIANDITU_KEY}',
+      1, 18, 2, 1.0, FALSE
+WHERE NOT EXISTS (SELECT 1 FROM layer_metadata WHERE layer_key = 'tianditu:cia');
