@@ -20,6 +20,7 @@ import com.example.java_weather_system.modules.boundary.entity.AdminBoundary;
 import com.example.java_weather_system.modules.boundary.enumClass.GeometryValidityReason;
 import com.example.java_weather_system.modules.boundary.mapper.AdminBoundaryMapper;
 import com.example.java_weather_system.modules.boundary.service.AdminBoundaryService;
+import com.example.java_weather_system.modules.layer.service.LayerMetadataService;
 import com.example.java_weather_system.modules.region.entity.Region;
 import com.example.java_weather_system.modules.region.service.RegionService;
 import jakarta.annotation.Resource;
@@ -46,6 +47,9 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
 
     @Resource
     private AdminBoundaryMapper adminBoundaryMapper;
+
+    @Resource
+    private LayerMetadataService layerMetadataService;
 
     // 文件上传
     @Override
@@ -100,6 +104,9 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
             // ---------- 5. 写入 PostGIS 几何 ----------
             String normalizedGeometry = metadata.getNormalizedGeometry();
             adminBoundaryMapper.updateGeom(entity.getId(), normalizedGeometry);
+
+            //自动登记为图层
+            layerMetadataService.registerBoundaryLayer(entity);
 
             log.info("边界上传成功: id={}, regionId={}, name={}, features={}, bbox=[{},{},{},{}]",
                     entity.getId(), cmd.getRegionId(), cmd.getName(),
@@ -209,6 +216,12 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
 
         // 2. 先删 DB（事务内，失败自动回滚）
         adminBoundaryMapper.deleteById(id);
+        log.info("边界记录已删除: id={}, name={}", id, entity.getName());
+
+        //软删除图层元数据
+        String layerKey = layerMetadataService.buildBoundaryLayerKey(id);
+        layerMetadataService.deleteByLayerKey(layerKey);
+
         log.info("边界记录已删除: id={}, name={}", id, entity.getName());
 
         // 3. 后删文件（事务外副作用，失败不回滚 DB）

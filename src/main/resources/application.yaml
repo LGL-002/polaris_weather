@@ -13,6 +13,8 @@ spring:
       file-size-threshold: 2MB   #超过 2MB才写临时文件
 
   liquibase:
+    parameters:
+      TIANDITU_KEY: ${TIANDITU_KEY:your_tianditu_key_here}
     enabled: true
     change-log: classpath:db/changelog/db.changelog_master.sql
     # PostgreSQL 默认 schema 是 public，如果需要指定 schema 可添加：
@@ -46,6 +48,7 @@ jwt:
   refresh-expiration: 604800000 #7天
   header: Authorization #token头部名称
   token-prefix: "Bearer" #token前缀
+
 # 和风天气 API 配置
 qweather:
   key: ${QW}                    # 替换为你实际获取的 Key
@@ -53,6 +56,7 @@ qweather:
   city-lookup: /geo/v2/city/lookup          # 城市查找接口路径
   weather-forecast: /weather/v1/daily      # 预报接口路径
   weather-data: /weather/v1/current
+
 app:
   upload:
     geojson-dir: ./data/geojson
