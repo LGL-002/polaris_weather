@@ -40,15 +40,12 @@ public class QWeatherClient {
         String url = UriComponentsBuilder.fromHttpUrl(qWeatherConfig.getGeoHost() + qWeatherConfig.getCityLookup())
                 .queryParam("location", name)
                 .toUriString();
-        System.out.println(name);
-        System.out.println("请求 URL: " + url);
 
         try (HttpResponse response = HttpRequest.get(url)
                 .header("X-QW-Api-Key", qWeatherConfig.getKey())
                 .timeout(10000)
                 .execute()) {
             String json = response.body();  // 🟢 自动解压
-            System.out.println("响应内容: " + json);
             return parseCityList(json);
         } catch (Exception e) {
             throw new RuntimeException("和风天气 API 调用失败", e);
@@ -61,13 +58,11 @@ public class QWeatherClient {
                 .queryParamIfPresent("days", Optional.ofNullable(days))
                 .queryParam("localTime", true)   // 返回本地时间
                 .toUriString();
-        System.out.println("请求和风天气每日预报 URL: " + url);
         try (HttpResponse response = HttpRequest.get(url)
                 .header("X-QW-Api-Key", qWeatherConfig.getKey())
                 .timeout(10000)
                 .execute()) {
             String json = response.body();  // 🟢 自动解压
-            System.out.println("响应内容: " + json);
             return parseWeatherForecast(json);
         } catch (Exception e) {
             throw new RuntimeException("和风天气 API 调用失败", e);
@@ -84,13 +79,11 @@ public class QWeatherClient {
         String url = UriComponentsBuilder.fromHttpUrl(qWeatherConfig.getGeoHost() + qWeatherConfig.getWeatherData() +"/" + lat + "/" + lon)
                 .queryParam("localTime", true)
                 .toUriString();
-        System.out.println("请求和风天气实时天气 URL: " + url);
         try (HttpResponse response = HttpRequest.get(url)
                 .header("X-QW-Api-Key", qWeatherConfig.getKey())
                 .timeout(10000)
                 .execute()) {
             String json = response.body();  // 🟢 自动解压
-            System.out.println("响应内容: " + json);
             return parseWeatherCurrent(json);
         } catch (Exception e) {
             throw new RuntimeException("和风天气 API 调用失败", e);

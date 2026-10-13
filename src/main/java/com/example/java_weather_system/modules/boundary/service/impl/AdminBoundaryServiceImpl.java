@@ -74,6 +74,18 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         FileMetadata metadata = result.getMetadata();
         String storedPath = storedFile.getPath();
 
+        //业务几何约束
+        if(!Set.of("Polygon","MultiPolygon").contains(metadata.getGeomType())){
+            //业务失败->清理落盘的文件
+            try {
+                fileUploadService.delete(storedPath);
+            }catch (Exception e){
+                log.warn("清理文件失败: {}",storedPath,e);
+            }
+            throw new BusinessException(ResultCode.UNSUPPORTED_GEOMETRY_TYPE,
+                    "行政边界必须是Polygon 或 Multipolygon,当前: "+ metadata.getGeomType());
+        }
+
         // 从这里开始文件已经落盘，任何异常都要清理
         try {
             // ---------- 3. 按 hash + region 去重 ----------
@@ -372,7 +384,6 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         }
 
         // 3. 拆解结果（注意 key 全小写）
-        System.out.println(row.get("aream2"));
         Double areaM2 = ((Number) row.get("aream2")).doubleValue();
         Boolean valid = (Boolean) row.get("valid");
         String reason = (String) row.get("reason");

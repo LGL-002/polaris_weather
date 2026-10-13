@@ -3,7 +3,6 @@ package com.example.java_weather_system.infrastructure.filehandler;
 
 import com.example.java_weather_system.common.exception.BusinessException;
 import com.example.java_weather_system.common.exception.ResultCode;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -13,7 +12,6 @@ import java.util.List;
  *
  * <p>Spring 启动时把所有 {@link FileTypeHandler} 实现注入到 {@link #handlers}。
  */
-@Slf4j
 @Component
 public class FileTypeHandlerRegistry {
 

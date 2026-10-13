@@ -56,7 +56,6 @@ public class GeoServerInitializer implements ApplicationRunner {
             var layers = geoServerClient.listLayerNames(config.getWorkspace());
             log.info("Workspace [{}] 下现有 {} 个图层: {}",
                     config.getWorkspace(), layers.size(), layers);
-
             log.info("========== GeoServer 初始化完成 ==========");
         } catch (Exception e) {
             // 初始化失败不影响应用启动，只记日志
