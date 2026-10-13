@@ -11,6 +11,7 @@ import com.example.java_weather_system.modules.region.mapper.RegionMapper;
 import com.example.java_weather_system.modules.weather.mapper.WeatherDataMapper;
 import com.example.java_weather_system.modules.weather.service.WeatherStatisticsService;
 import jakarta.annotation.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -35,17 +36,15 @@ public class WeatherStatisticsServiceImpl implements WeatherStatisticsService {
         //查询区域
         Region region = regionMapper.selectById(commandDTO.getRegionId());
         if (region == null){
-            throw new BusinessException(ResultCode.REGION_NOT_EXIST);
+            throw new BusinessException(ResultCode.REGION_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
 
         //默认时间范围
         LocalDate endDate = commandDTO.getEndDate() != null ? commandDTO.getEndDate() : LocalDate.now();
         LocalDate startDate = commandDTO.getStartDate() != null ? commandDTO.getStartDate() : endDate.minusDays(30);
 
-        System.out.println("startDate: " + startDate + ", endDate: " + endDate);
         if ("monthly".equals(commandDTO.getGroupBy())){
             List<MonthlyStatisticsResponseDTO> monthlyStats = getMonthlyStats(commandDTO.getRegionId(), startDate, endDate);
-            System.out.println("Monthly Stats Result: " + monthlyStats);
             return WeatherStatisticsResponseDTO.builder()
                     .regionId(region.getId())
                     .regionName(region.getName())
@@ -56,7 +55,6 @@ public class WeatherStatisticsServiceImpl implements WeatherStatisticsService {
                     .build();
         }else {
             List<DailyStatisticsResponseDTO> dailyStats = getDailyStats(commandDTO.getRegionId(), startDate, endDate);
-            System.out.println("Daily Stats Result: " + dailyStats);
             return WeatherStatisticsResponseDTO.builder()
                     .regionId(region.getId())
                     .regionName(region.getName())
@@ -71,7 +69,6 @@ public class WeatherStatisticsServiceImpl implements WeatherStatisticsService {
     //私有方法
     private List<DailyStatisticsResponseDTO> getDailyStats(Long regionId, LocalDate startDate, LocalDate endDate){
         List<Map<String,Object>> result = weatherDataMapper.getDailyStatistics(regionId,startDate,endDate);
-        System.out.println("Daily Stats Result: " + result);
         return result.stream()
                 .map(this::toDailyStats)
                 .collect(Collectors.toList());

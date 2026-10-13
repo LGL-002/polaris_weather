@@ -12,6 +12,7 @@ import com.example.java_weather_system.modules.user.mapper.UserMapper;
 import com.example.java_weather_system.modules.user.convert.UserConvert;
 import com.example.java_weather_system.security.JwtTokenUtil;
 import jakarta.annotation.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -37,7 +38,7 @@ public class AuthServiceImpl implements AuthService {
 
         //用户是否存在
         if (user == null){
-            throw new BusinessException(ResultCode.USER_NOT_EXIST);
+            throw new BusinessException(ResultCode.USER_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
 
         //验证密码
@@ -69,21 +70,21 @@ public class AuthServiceImpl implements AuthService {
 
         //用户是否存在
         if ((userMapper.selectCount(userNameQuery)>0)){
-            throw new BusinessException(ResultCode.USERNAME_EXISTS);
+            throw new BusinessException(ResultCode.USERNAME_EXISTS,HttpStatus.CONFLICT);
         }
 
         // 检查邮箱是否存在
         LambdaQueryWrapper<User> emailQuery =  new LambdaQueryWrapper<>();
         emailQuery.eq(User::getEmail, commandDTO.getEmail());
         if (userMapper.selectCount(emailQuery) > 0) {
-            throw new BusinessException(ResultCode.EMAIL_EXISTS);
+            throw new BusinessException(ResultCode.EMAIL_EXISTS,HttpStatus.CONFLICT);
         }
 
         //电话是否存在
         LambdaQueryWrapper<User> phoneQuery = new LambdaQueryWrapper<>();
         phoneQuery.eq(User::getPhoneNumber, commandDTO.getPhone());
         if (userMapper.selectCount(phoneQuery) > 0) {
-            throw new BusinessException(ResultCode.PHONE_EXISTS);
+            throw new BusinessException(ResultCode.PHONE_EXISTS,HttpStatus.CONFLICT);
         }
 
         // 创建用户
@@ -103,7 +104,7 @@ public class AuthServiceImpl implements AuthService {
         //1.查询用户
         User user = userMapper.selectById(userId);
         if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_EXIST);
+            throw new BusinessException(ResultCode.USER_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
         //2.转换用户信息
         return UserConvert.entityToDetailResponse(user);

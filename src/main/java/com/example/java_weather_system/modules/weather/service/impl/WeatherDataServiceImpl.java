@@ -20,6 +20,7 @@ import com.example.java_weather_system.modules.weather.service.WeatherDataServic
 import com.example.java_weather_system.modules.weather.convert.WeatherDataConvert;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -41,11 +42,11 @@ public class WeatherDataServiceImpl implements WeatherDataService {
     public void saveCurrentWeather(Long regionId) {
         Region region = regionMapper.selectById(regionId);
         if (region == null) {
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
         WeatherDataCurrentResponseDTO response = qWeatherClient.getCurrentWeather(region.getLatitude(), region.getLongitude());
         if (response == null){
-            throw new BusinessException(ResultCode.WEATHER_DATA_NOT_EXIST);
+            throw new BusinessException(ResultCode.WEATHER_DATA_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
         WeatherData weatherData = WeatherDataConvert.ToEntity(response, regionId);
         weatherDataMapper.insert(weatherData);
@@ -83,7 +84,7 @@ public class WeatherDataServiceImpl implements WeatherDataService {
         //查询地区
         Region region = regionMapper.selectById(commandDTO.getRegionId());
         if (region == null) {
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
         // 1. 构建 MyBatis-Plus 分页对象
         Page<WeatherData> page = new Page<>(commandDTO.getPageNum(), commandDTO.getPageSize());
@@ -105,7 +106,7 @@ public class WeatherDataServiceImpl implements WeatherDataService {
         // 3. 执行分页查询
         Page<WeatherData> dataPage = weatherDataMapper.selectPage(page, queryWrapper);
         if (dataPage.getRecords() == null || dataPage.getRecords().isEmpty()){
-            throw new BusinessException(ResultCode.WEATHER_REGION_EMPTY);
+            throw new BusinessException(ResultCode.WEATHER_REGION_EMPTY, HttpStatus.NOT_FOUND);
         }
         List<WeatherDataListResponseDTO> weatherDataList = dataPage.getRecords().stream()
                 .map(WeatherDataConvert::ToResponseDTO)
@@ -124,7 +125,7 @@ public class WeatherDataServiceImpl implements WeatherDataService {
         //查询地区
         Region region = regionMapper.selectById(commandDTO.getRegionId());
         if (region == null) {
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
         WeatherData entity = weatherDataMapper.selectOne(
                 new LambdaQueryWrapper<WeatherData>()
@@ -133,7 +134,7 @@ public class WeatherDataServiceImpl implements WeatherDataService {
                         .last("limit 1")
         );
         if (entity == null){
-            throw new BusinessException(ResultCode.WEATHER_REGION_EMPTY);
+            throw new BusinessException(ResultCode.WEATHER_REGION_EMPTY, HttpStatus.NOT_FOUND);
         }
         return WeatherDataConvert.ToResponseDTO(entity);
     }

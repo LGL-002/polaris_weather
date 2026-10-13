@@ -17,6 +17,7 @@ import com.example.java_weather_system.modules.alert.mapper.AlertRuleMapper;
 import com.example.java_weather_system.modules.alert.service.AlertRuleService;
 import com.example.java_weather_system.modules.alert.convert.AlertRuleConvert;
 import jakarta.annotation.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -36,7 +37,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
                 .eq(AlertRule::getThreshold, commandDTO.getThreshold());
 
         if (alertRuleMapper.selectCount(queryWrapper) > 0){
-            throw new BusinessException(ResultCode.ALERT_RULE_EXISTS);
+            throw new BusinessException(ResultCode.ALERT_RULE_EXISTS, HttpStatus.CONFLICT);
         }
 
         AlertRule alertRule = AlertRuleConvert.ToEntity(commandDTO);
@@ -69,7 +70,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         //执行查询
         Page<AlertRule> alertRulePage = alertRuleMapper.selectPage(page, queryWrapper);
         if (alertRulePage.getRecords() == null || alertRulePage.getRecords().isEmpty()){
-            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST);
+            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST,HttpStatus.NOT_FOUND);
         }
         List<AlertRuleResponseDTO> alertRules = alertRulePage.getRecords().stream()
                 .map(AlertRuleConvert::ToResponseDTO)
@@ -85,7 +86,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
         queryWrapper.eq(AlertRule::getId, id);
         AlertRule alertRule = alertRuleMapper.selectOne(queryWrapper);
         if (alertRule == null){
-            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST);
+            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST,HttpStatus.NOT_FOUND);
         }
         return AlertRuleConvert.ToResponseDTO(alertRule);
     }
@@ -95,7 +96,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
     public AlertRuleResponseDTO updateRule(Long id, AlertRuleUpdateCommandDTO commandDTO) {
         AlertRule alertRule = alertRuleMapper.selectById(id);
         if (alertRule == null){
-            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST);
+            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST,HttpStatus.NOT_FOUND);
         }
 
         // 更新警报规则
@@ -129,7 +130,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
     public void deleteRule(Long id) {
         AlertRule alertRule = alertRuleMapper.selectById(id);
         if (alertRule == null){
-            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST);
+            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST,HttpStatus.NOT_FOUND);
         }
         alertRuleMapper.deleteById(id);
     }
@@ -139,7 +140,7 @@ public class AlertRuleServiceImpl extends ServiceImpl<AlertRuleMapper, AlertRule
     public AlertRuleResponseDTO toggleRule(Long id) {
         AlertRule rule = alertRuleMapper.selectById(id);
         if (rule == null) {
-            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST);
+            throw new BusinessException(ResultCode.ALERT_RULE_NOT_EXIST,HttpStatus.NOT_FOUND);
         }
         rule.setIsActive(!rule.getIsActive());
         alertRuleMapper.updateById(rule);

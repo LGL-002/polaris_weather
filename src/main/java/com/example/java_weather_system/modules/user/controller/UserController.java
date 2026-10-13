@@ -76,7 +76,7 @@ public class UserController {
         Long currentUserId = SecurityUtils.getCurrentUserId(); // 获取当前登录用户ID
         // 判断当前用户是否是自己
         if (currentUserId.equals(id)){
-            throw new BusinessException(ResultCode.SOFT_DELETE_SELF);
+            throw new BusinessException(ResultCode.CANNOT_DELETE_SELF);
         }
         userService.softDeleteUser(id);
         return Result.success();

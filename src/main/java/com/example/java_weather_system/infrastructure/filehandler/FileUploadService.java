@@ -9,6 +9,7 @@ import jakarta.annotation.Resource;
 import lombok.Builder;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -65,7 +66,7 @@ public class FileUploadService {
     public UploadResult upload(MultipartFile file, String subDir) {
         // ---- ① 前置校验 & 读字节 ----
         if (file == null || file.isEmpty()) {
-            throw new BusinessException(ResultCode.FILE_NOT_FOUND);
+            throw new BusinessException(ResultCode.FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
         String originalName = file.getOriginalFilename();
         if (originalName == null || originalName.isBlank()) {

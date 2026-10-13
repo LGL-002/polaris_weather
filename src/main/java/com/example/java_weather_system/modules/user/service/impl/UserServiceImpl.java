@@ -17,6 +17,7 @@ import com.example.java_weather_system.modules.user.convert.UserConvert;
 import com.example.java_weather_system.modules.user.entity.User;
 import com.example.java_weather_system.modules.user.service.UserService;
 import jakarta.annotation.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -83,7 +84,7 @@ public class UserServiceImpl implements UserService {
         queryWrapper.eq(User::getId, id);
         User user = userMapper.selectOne(queryWrapper);
         if (user == null){
-            throw new BusinessException(ResultCode.USER_NOT_EXIST);
+            throw new BusinessException(ResultCode.USER_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
         //电话号码
         if (StrUtil.isNotBlank(commandDTO.getPhoneNumber())){
@@ -111,7 +112,7 @@ public class UserServiceImpl implements UserService {
         //获取用户
         User user = userMapper.selectById(id);
         if (user == null){
-            throw new BusinessException(ResultCode.USER_NOT_EXIST);
+            throw new BusinessException(ResultCode.USER_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
         if (!passwordEncoder.matches(commandDTO.getOldPassword().trim(), user.getPasswordHash())){
             throw new BusinessException(ResultCode.OLD_PASSWORD_ERROR);
@@ -128,7 +129,7 @@ public class UserServiceImpl implements UserService {
         //查询用户
         User user = userMapper.selectById(id);
         if (user == null){
-            throw new BusinessException(ResultCode.USER_NOT_EXIST);
+            throw new BusinessException(ResultCode.USER_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
         user.setStatus(commandDTO.getStatus());
         //数据库更新
@@ -140,7 +141,7 @@ public class UserServiceImpl implements UserService {
     public void softDeleteUser(Long id){
         User user = userMapper.selectById(id);
         if (user == null){
-            throw new BusinessException(ResultCode.USER_NOT_EXIST);
+            throw new BusinessException(ResultCode.USER_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
         user.setStatus("DELETED");
         user.setDeleted(true);

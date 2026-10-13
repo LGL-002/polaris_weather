@@ -14,6 +14,7 @@ import com.example.java_weather_system.modules.weather.mapper.WeatherForecastMap
 import com.example.java_weather_system.modules.weather.service.WeatherForecastService;
 import com.example.java_weather_system.modules.weather.convert.WeatherForecastConvert;
 import jakarta.annotation.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,7 +39,7 @@ public class WeatherForecastServiceImpl implements WeatherForecastService {
     public WeatherForecastResponseDTO getForecast(WeatherForecastCommandDTO commandDTO) {
         Region region = regionMapper.selectById(commandDTO.getRegionId());
         if (region == null) {
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
 
         //获取当前时间(用于比较)
@@ -85,7 +86,7 @@ public class WeatherForecastServiceImpl implements WeatherForecastService {
         // 1.查询地区
         Region region = regionMapper.selectById(regionId);
         if (region == null) {
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND,HttpStatus.NOT_FOUND);
         }
 
         // 2.调用API获取天气预报

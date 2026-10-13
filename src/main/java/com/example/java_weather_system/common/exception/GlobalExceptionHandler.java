@@ -1,120 +1,195 @@
 package com.example.java_weather_system.common.exception;
 
 import com.example.java_weather_system.common.response.Result;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.web.bind.annotation.ResponseStatus;
+
 import java.util.stream.Collectors;
 
 /**
- * 全局异常处理器
- * 拦截所有 Controller 抛出的异常，统一返回标准 JSON 格式
+ * 全局异常处理器。
+ *
+ * <p><b>改造说明</b>：
+ * <ul>
+ *     <li>返回值统一用 {@link ResponseEntity}，允许动态指定 HTTP 状态码</li>
+ *     <li>业务异常的状态码由 {@link BusinessException#getHttpStatus()} 决定</li>
+ *     <li>框架异常的状态码按语义映射（404/405/413/403/500 等）</li>
+ * </ul>
  */
-@Slf4j//日志注解
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-    /**
-     * 处理 @Valid 参数校验异常
-     * 触发时机：Controller 方法参数加了 @Valid 且校验失败
-     */
+
+    // ==========================================================
+    // A. 业务异常
+    // ==========================================================
+
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<Result<?>> handleBusinessException(BusinessException e,
+                                                             HttpServletRequest req) {
+        log.warn("业务异常: uri={}, code={}, message={}",
+                req.getRequestURI(), e.getCode(), e.getMessage());
+        return ResponseEntity
+                .status(e.getHttpStatus())
+                .body(Result.error(e.getCode(), e.getMessage(), e.getData()));
+    }
+
+    // ==========================================================
+    // B. 参数/请求异常
+    // ==========================================================
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public Result<?> handleValidationException(MethodArgumentNotValidException e) {
+    public ResponseEntity<Result<?>> handleValidationException(
+            MethodArgumentNotValidException e, HttpServletRequest req) {
         String message = e.getBindingResult().getFieldErrors().stream()
                 .map(FieldError::getDefaultMessage)
-                .collect(Collectors.joining(", "));
-        log.warn("参数校验失败: {}", message);
-        return Result.error(ResultCode.PARAM_ERROR.getCode(), message, null);
+                .collect(Collectors.joining("; "));
+        log.warn("参数校验失败: uri={}, {}", req.getRequestURI(), message);
+        return badRequest(ResultCode.PARAM_ERROR.getCode(), message);
     }
 
-    /**
-     * 处理缺少请求参数
-     * 触发时机：required=true 的参数未传递
-     */
+    @ExceptionHandler(BindException.class)
+    public ResponseEntity<Result<?>> handleBindException(
+            BindException e, HttpServletRequest req) {
+        String message = e.getBindingResult().getFieldErrors().stream()
+                .map(FieldError::getDefaultMessage)
+                .collect(Collectors.joining("; "));
+        log.warn("参数绑定失败: uri={}, {}", req.getRequestURI(), message);
+        return badRequest(ResultCode.PARAM_ERROR.getCode(), message);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<Result<?>> handleConstraintViolation(
+            ConstraintViolationException e, HttpServletRequest req) {
+        String message = e.getConstraintViolations().stream()
+                .map(v -> v.getPropertyPath() + ": " + v.getMessage())
+                .collect(Collectors.joining("; "));
+        log.warn("约束校验失败: uri={}, {}", req.getRequestURI(), message);
+        return badRequest(ResultCode.PARAM_ERROR.getCode(), message);
+    }
+
     @ExceptionHandler(MissingServletRequestParameterException.class)
-    public Result<?> handleMissingParam(MissingServletRequestParameterException e) {
-        log.warn("缺少请求参数: {}", e.getParameterName());
-        return Result.error(ResultCode.PARAM_MISSING.getCode(),
-                "缺少参数: " + e.getParameterName(), null);
+    public ResponseEntity<Result<?>> handleMissingParam(
+            MissingServletRequestParameterException e, HttpServletRequest req) {
+        String message = "缺少参数: " + e.getParameterName();
+        log.warn("缺少参数: uri={}, {}", req.getRequestURI(), message);
+        return badRequest(ResultCode.PARAM_MISSING.getCode(), message);
     }
 
-    /**
-     * 处理 JSON 解析失败
-     * 触发时机：请求体 JSON 格式错误
-     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Result<?>> handleTypeMismatch(
+            MethodArgumentTypeMismatchException e, HttpServletRequest req) {
+        String message = String.format("参数 '%s' 类型错误，期望 %s",
+                e.getName(),
+                e.getRequiredType() != null ? e.getRequiredType().getSimpleName() : "未知");
+        log.warn("参数类型错误: uri={}, {}", req.getRequestURI(), message);
+        return badRequest(ResultCode.PARAM_TYPE_MISMATCH.getCode(), message);
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public Result<?> handleMessageNotReadable(HttpMessageNotReadableException e) {
-        log.error("JSON解析失败: {}", e.getMessage());
-        return Result.error(ResultCode.JSON_PARSE_ERROR.getCode(),
-                ResultCode.JSON_PARSE_ERROR.getMessage(), null);
+    public ResponseEntity<Result<?>> handleMessageNotReadable(
+            HttpMessageNotReadableException e, HttpServletRequest req) {
+        log.warn("JSON 解析失败: uri={}, {}", req.getRequestURI(), e.getMessage());
+        return badRequest(ResultCode.JSON_PARSE_ERROR.getCode(),
+                ResultCode.JSON_PARSE_ERROR.getMessage());
     }
 
-    /**
-     * 处理请求方法不匹配
-     * 触发时机：GET 请求映射到 POST 方法
-     */
-    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public Result<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
-        log.warn("请求方法不支持: {}", e.getMethod());
-        return Result.error(ResultCode.PARAM_ERROR.getCode(),
-                "不支持的请求方法: " + e.getMethod(), null);
-    }
+    // ==========================================================
+    // C. Web 路由异常
+    // ==========================================================
 
-    /**
-     * 处理资源未找到
-     * 触发时机：访问不存在的静态资源
-     */
     @ExceptionHandler(NoResourceFoundException.class)
-    public Result<?> handleNoResourceFound(NoResourceFoundException e) {
-        log.warn("资源未找到: {}", e.getResourcePath());
-        return Result.error(ResultCode.PARAM_ERROR.getCode(), "参数错误", null);
+    public ResponseEntity<Result<?>> handleNoResourceFound(
+            NoResourceFoundException e, HttpServletRequest req) {
+        String message = "接口不存在: " + req.getMethod() + " " + req.getRequestURI();
+        log.warn(message);
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(Result.error(ResultCode.INTERFACE_NOT_FOUND.getCode(), message, null));
     }
 
-    /**
-     * 处理业务异常（核心）
-     * 触发时机：Service 层主动 throw new BusinessException(...)
-     */
-    @ExceptionHandler(BusinessException.class)
-    public Result<?> handleBusinessException(BusinessException e) {
-        log.warn("业务异常: code={}, message={}", e.getCode(), e.getMessage());
-        return Result.error(e.getCode(), e.getMessage(), e.getData());
+    @ExceptionHandler(NoHandlerFoundException.class)
+    public ResponseEntity<Result<?>> handleNoHandlerFound(
+            NoHandlerFoundException e, HttpServletRequest req) {
+        String message = "接口不存在: " + req.getMethod() + " " + req.getRequestURI();
+        log.warn(message);
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(Result.error(ResultCode.INTERFACE_NOT_FOUND.getCode(), message, null));
     }
 
-    // ==================== 权限异常（新增！） ====================
-    @ExceptionHandler(AccessDeniedException.class)
-    @ResponseStatus(HttpStatus.FORBIDDEN)
-    public Result<Void> handleAccessDeniedException(AccessDeniedException e) {
-        log.warn("权限不足: {}", e.getMessage());
-        return Result.error(ResultCode.PERMISSION_DENIED.getCode(), ResultCode.PERMISSION_DENIED.getMessage(), null);
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Result<?>> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException e, HttpServletRequest req) {
+        String message = String.format("请求方法 %s 不支持，支持的方法: %s",
+                e.getMethod(), e.getSupportedHttpMethods());
+        log.warn("方法不支持: uri={}, {}", req.getRequestURI(), message);
+        return ResponseEntity
+                .status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(Result.error(ResultCode.METHOD_NOT_ALLOWED.getCode(), message, null));
     }
 
-    /**
-     * 上传文件超限
-     */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public Result<?> handleMaxUploadSize(MaxUploadSizeExceededException e) {
-        log.warn("上传文件超过大小限制", e);
-        return Result.error(ResultCode.FILE_SIZE_EXCEEDED.getCode(),ResultCode.FILE_SIZE_EXCEEDED.getMessage(),null);
+    public ResponseEntity<Result<?>> handleMaxUploadSize(
+            MaxUploadSizeExceededException e, HttpServletRequest req) {
+        log.warn("上传文件过大: uri={}, {}", req.getRequestURI(), e.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(Result.error(ResultCode.FILE_SIZE_EXCEEDED.getCode(),
+                        ResultCode.FILE_SIZE_EXCEEDED.getMessage(), null));
     }
 
-    /**
-     * 处理未知异常（兜底）
-     * 触发时机：所有异常都没被上面的处理器捕获
-     */
+    // ==========================================================
+    // D. 安全异常
+    // ==========================================================
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Result<?>> handleAccessDenied(
+            AccessDeniedException e, HttpServletRequest req) {
+        log.warn("权限不足: uri={}, {}", req.getRequestURI(), e.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.FORBIDDEN)
+                .body(Result.error(ResultCode.PERMISSION_DENIED.getCode(),
+                        ResultCode.PERMISSION_DENIED.getMessage(), null));
+    }
+
+    // ==========================================================
+    // E. 兜底
+    // ==========================================================
+
     @ExceptionHandler(Exception.class)
-    public Result<?> handleException(Exception e) {
-        log.error("系统异常", e);
-        return Result.error(ResultCode.SYSTEM_ERROR.getCode(),
-                ResultCode.SYSTEM_ERROR.getMessage(), null);
+    public ResponseEntity<Result<?>> handleException(
+            Exception e, HttpServletRequest req) {
+        log.error("系统异常: uri={}, method={}", req.getRequestURI(), req.getMethod(), e);
+        return ResponseEntity
+                .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Result.error(ResultCode.SYSTEM_ERROR.getCode(),
+                        ResultCode.SYSTEM_ERROR.getMessage(), null));
+    }
+
+    // ==========================================================
+    // 辅助方法
+    // ==========================================================
+
+    private ResponseEntity<Result<?>> badRequest(String code, String message) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(Result.error(code, message, null));
     }
 }

@@ -25,6 +25,7 @@ import com.example.java_weather_system.modules.region.entity.Region;
 import com.example.java_weather_system.modules.region.service.RegionService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -59,7 +60,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         // ---------- 1. 校验区域 ----------
         Region region = regionService.getRegionById(cmd.getRegionId());
         if (region == null) {
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND,HttpStatus.NOT_FOUND);
         }
         // 子目录兜底：code 为空时用 id
         String dirKey = (region.getCode() != null && !region.getCode().isBlank())
@@ -81,7 +82,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
                     .eq(AdminBoundary::getRegionId, cmd.getRegionId())
                     .last("limit 1");
             if (adminBoundaryMapper.selectOne(query) != null) {
-                throw new BusinessException(ResultCode.FILE_DUPLICATE);
+                throw new BusinessException(ResultCode.FILE_DUPLICATE, HttpStatus.CONFLICT);
             }
 
             // ---------- 4. 组装实体，把地理元数据一起落库 ----------
@@ -173,14 +174,14 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         // 1. 查实体
         AdminBoundary entity = adminBoundaryMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND);
+            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND,HttpStatus.NOT_FOUND);
         }
 
         // 2. 读文件（先 exists 再 load，区分"文件丢失"和"IO 异常"）
         String path = entity.getGeoJsonFilePath();
         if (!fileUploadService.exists(path)) {
             log.warn("边界文件丢失: id={}, path={}", id, path);
-            throw new BusinessException(ResultCode.FILE_NOT_FOUND);
+            throw new BusinessException(ResultCode.FILE_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
         String geojson = new String(fileUploadService.load(path), StandardCharsets.UTF_8);
 
@@ -241,7 +242,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         // 1.查实体
         AdminBoundary entity = adminBoundaryMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND);
+            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND,HttpStatus.NOT_FOUND);
         }
 
         // 2.检查文件存在性（区分"记录没了"和"文件丢了"）
@@ -249,7 +250,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         if (!fileUploadService.exists(path)) {
             log.warn("边界文件丢失: id={}, path={}", id, path);
             throw new BusinessException(ResultCode.FILE_NOT_FOUND,
-                    "边界文件已丢失，请联系管理员");
+                    "边界文件已丢失，请联系管理员", HttpStatus.NOT_FOUND);
         }
 
         // 3. 读文件
@@ -359,7 +360,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         // 1. 查实体
         AdminBoundary entity = adminBoundaryMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND);
+            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND,HttpStatus.NOT_FOUND);
         }
 
         // 2. 一次 SQL 拿 面积 + 校验
@@ -367,7 +368,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         if (row == null || row.get("aream2") == null) {
             log.warn("边界几何为空，无法计算面积: id={}", id);
             throw new BusinessException(ResultCode.FILE_NOT_FOUND,
-                    "边界几何数据缺失，请重新上传");
+                    "边界几何数据缺失，请重新上传",HttpStatus.NOT_FOUND);
         }
 
         // 3. 拆解结果（注意 key 全小写）
@@ -396,7 +397,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         // 1. 查实体
         AdminBoundary entity = adminBoundaryMapper.selectById(id);
         if (entity == null) {
-            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND);
+            throw new BusinessException(ResultCode.BOUNDARY_NOT_FOUND,HttpStatus.NOT_FOUND);
         }
 
         // 2. 校验
@@ -404,7 +405,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         if (result == null || result.get("valid") == null) {
             log.warn("边界几何为空，无法校验: id={}", id);
             throw new BusinessException(ResultCode.FILE_NOT_FOUND,
-                    "边界几何数据缺失，请重新上传");
+                    "边界几何数据缺失，请重新上传",HttpStatus.NOT_FOUND);
         }
 
         Boolean valid = (Boolean) result.get("valid");

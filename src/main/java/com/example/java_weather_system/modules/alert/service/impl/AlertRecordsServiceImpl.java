@@ -86,10 +86,4 @@ public class AlertRecordsServiceImpl implements AlertRecordsService {
 
         return new PageResponseDTO<>(dtoList, recordsPage.getTotal(), query.getPageNum(), query.getPageSize());
     }
-
-//    //手动触发预警监测
-//    @Override
-//    public AlertRecordsResponseDTO trigger() {
-//
-//    }
 }

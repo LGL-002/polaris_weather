@@ -22,10 +22,10 @@ public class Result<T> {
         return result;
     }
 
-    public static <T> Result<T> error(){
+    public static <T> Result<T> error(String code , String message){
         Result<T> result = new Result<>();
-        result.setCode(ResultCode.ERROR.getCode());
-        result.setMessage(ResultCode.ERROR.getMessage());
+        result.setCode(code);
+        result.setMessage(message);
         return result;
     }
 
@@ -33,7 +33,7 @@ public class Result<T> {
         Result<T> result = new Result<>();
         result.setCode(code);
         result.setMessage(message);
-        result.setData(data);
+        result.setData((T)data);
         return result;
     }
 }

@@ -20,6 +20,7 @@ import com.example.java_weather_system.modules.region.mapper.RegionMapper;
 import com.example.java_weather_system.modules.region.service.RegionService;
 import com.example.java_weather_system.modules.region.convert.RegionConvert;
 import jakarta.annotation.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
@@ -66,14 +67,14 @@ public class RegionServiceImpl extends ServiceImpl<RegionMapper, Region> impleme
         //调用和风天气API接口
         List<CityInfoDTO> cities = searchRegion(new RegionSearchCommandDTO(commandDTO));
         if (cities == null || cities.isEmpty()) {
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
         CityInfoDTO city = cities.get(0);
         //判断地区是否已存在
         LambdaQueryWrapper<Region> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(Region::getCode, city.getId());
         if (regionMapper.selectOne(queryWrapper) != null) {
-            throw new BusinessException(ResultCode.REGION_CODE_EXISTS);
+            throw new BusinessException(ResultCode.REGION_CODE_EXISTS,HttpStatus.CONFLICT);
         }
         Region region = RegionConvert.cityToEntity(city, createId);
         regionMapper.insert(region);
@@ -89,7 +90,7 @@ public class RegionServiceImpl extends ServiceImpl<RegionMapper, Region> impleme
                 .eq(Region::isDeleted, false);
         Region region = regionMapper.selectOne(queryWrapper);
         if (region == null){
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND,HttpStatus.NOT_FOUND);
         }
 
         return RegionConvert.EntityToResponse(region);
@@ -122,7 +123,7 @@ public class RegionServiceImpl extends ServiceImpl<RegionMapper, Region> impleme
         // 3.执行查询
         Page<Region> regionPage = regionMapper.selectPage(page, queryWrapper);
         if (regionPage.getRecords() == null || regionPage.getRecords().isEmpty()){
-            throw new BusinessException(ResultCode.REGION_LIST_EMPTY);
+            throw new BusinessException(ResultCode.REGION_LIST_EMPTY,HttpStatus.NOT_FOUND);
         }
         List<RegionCommonResponseDTO> regionList = regionPage.getRecords().stream()
                 .map(RegionConvert::EntityToResponse)
@@ -139,7 +140,7 @@ public class RegionServiceImpl extends ServiceImpl<RegionMapper, Region> impleme
                 .eq(Region::isDeleted, false);
         Region region = regionMapper.selectOne(queryWrapper);
         if (region == null){
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
         //更新地区信息
         //1.更新地区名称
@@ -180,7 +181,7 @@ public class RegionServiceImpl extends ServiceImpl<RegionMapper, Region> impleme
     public void deleteRegion(Long regionId) {
         Region region = regionMapper.selectById(regionId);
         if (region == null){
-            throw new BusinessException(ResultCode.REGION_NOT_FOUND);
+            throw new BusinessException(ResultCode.REGION_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
         region.setDeleted(true);
         region.setDeletedAt(OffsetDateTime.now());
