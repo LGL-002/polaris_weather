@@ -1,5 +1,6 @@
 package com.example.java_weather_system.modules.boundary.DTO.command;
 
+import com.example.java_weather_system.common.enums.UploadMode;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -14,4 +15,10 @@ public class AdminBoundaryUploadCommandDTO {
 
     @NotBlank(message = "层级不能为空")
     private String level;
+
+    /**
+     * 冲突处理模式。
+     * <p>不传时默认 {@link UploadMode#REJECT}。
+     */
+    private UploadMode mode = UploadMode.REJECT;
 }

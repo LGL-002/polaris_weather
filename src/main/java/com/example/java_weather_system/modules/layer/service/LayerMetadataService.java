@@ -33,4 +33,15 @@ public interface LayerMetadataService {
      * 约定格式：{@code polaris:boundary_{id}}。
      */
     String buildBoundaryLayerKey(Long boundaryId);
+
+    /**
+     * 新增或更新边界图层。
+     *
+     * <p>根据 layerKey 判断：
+     * <ul>
+     *     <li>不存在 → 新增</li>
+     *     <li>已存在 → 更新</li>
+     * </ul>
+     */
+    void upsertBoundaryLayer(AdminBoundary boundary);
 }

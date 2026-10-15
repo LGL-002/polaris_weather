@@ -153,6 +153,8 @@ public enum ResultCode {
     REGION_NOT_FOUND("50007", "未找到该区域信息，请检查名称或编码"),
     /** ★ 从 70xxx 移入：行政边界不存在 */
     BOUNDARY_NOT_FOUND("50008", "行政边界不存在"),
+    /** 区域已存在,切换成replace模式 */
+    BOUNDARY_ALREADY_EXISTS("50009", "该区域已存在边界，如需替换请使用 replace 模式"),
 
     // ==========================================================
     // 60xxx 气象数据

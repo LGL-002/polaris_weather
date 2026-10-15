@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.java_weather_system.common.enums.UploadMode;
 import com.example.java_weather_system.common.exception.BusinessException;
 import com.example.java_weather_system.common.exception.ResultCode;
 import com.example.java_weather_system.common.response.PageResponseDTO;
@@ -28,6 +29,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -53,89 +56,212 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
     private LayerMetadataService layerMetadataService;
 
     // 文件上传
+    /** 边界业务允许的几何类型 */
+    private static final Set<String> BOUNDARY_GEOM_TYPES = Set.of("Polygon", "MultiPolygon");
+
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AdminBoundaryResponseDTO upload(MultipartFile file, AdminBoundaryUploadCommandDTO cmd) {
-
-        // ---------- 1. 校验区域 ----------
+    public AdminBoundaryResponseDTO upload(MultipartFile file,
+                                           AdminBoundaryUploadCommandDTO cmd) {
+        // ==========================================================
+        // 1. 校验区域
+        // ==========================================================
         Region region = regionService.getRegionById(cmd.getRegionId());
         if (region == null) {
             throw new BusinessException(ResultCode.REGION_NOT_FOUND,HttpStatus.NOT_FOUND);
         }
-        // 子目录兜底：code 为空时用 id
         String dirKey = (region.getCode() != null && !region.getCode().isBlank())
                 ? region.getCode()
                 : String.valueOf(region.getId());
 
-        // ---------- 2. 通用上传：校验 + 解析 + 存储 ----------
-        // 校验失败会抛 BusinessException，此时文件未落盘，无需清理
-        FileUploadService.UploadResult result = fileUploadService.upload(file, "geojson/" + dirKey);
+        // ==========================================================
+        // 2. 通用上传（校验 + 解析 + 存储）
+        // ==========================================================
+        FileUploadService.UploadResult result =
+                fileUploadService.upload(file, "geojson/" + dirKey);
         StoredFile storedFile = result.getStoredFile();
         FileMetadata metadata = result.getMetadata();
         String storedPath = storedFile.getPath();
 
-        //业务几何约束
-        if(!Set.of("Polygon","MultiPolygon").contains(metadata.getGeomType())){
-            //业务失败->清理落盘的文件
-            try {
-                fileUploadService.delete(storedPath);
-            }catch (Exception e){
-                log.warn("清理文件失败: {}",storedPath,e);
-            }
-            throw new BusinessException(ResultCode.UNSUPPORTED_GEOMETRY_TYPE,
-                    "行政边界必须是Polygon 或 Multipolygon,当前: "+ metadata.getGeomType());
-        }
-
-        // 从这里开始文件已经落盘，任何异常都要清理
+        // 从这里开始文件已落盘，任何异常都要清理 storedPath
         try {
-            // ---------- 3. 按 hash + region 去重 ----------
-            LambdaQueryWrapper<AdminBoundary> query = new LambdaQueryWrapper<>();
-            query.eq(AdminBoundary::getFileHash, storedFile.getHash())
-                    .eq(AdminBoundary::getRegionId, cmd.getRegionId())
-                    .last("limit 1");
-            if (adminBoundaryMapper.selectOne(query) != null) {
-                throw new BusinessException(ResultCode.FILE_DUPLICATE, HttpStatus.CONFLICT);
+            // ======================================================
+            // 3. 业务几何约束：边界只接受 Polygon / MultiPolygon
+            // ======================================================
+            if (!BOUNDARY_GEOM_TYPES.contains(metadata.getGeomType())) {
+                throw new BusinessException(ResultCode.UNSUPPORTED_GEOMETRY_TYPE,
+                        "行政边界必须是 Polygon 或 MultiPolygon，当前：" + metadata.getGeomType());
             }
 
-            // ---------- 4. 组装实体，把地理元数据一起落库 ----------
-            double[] bbox = metadata.getBbox();
-            AdminBoundary entity = AdminBoundary.builder()
-                    .regionId(cmd.getRegionId())
-                    .name(cmd.getName())
-                    .level(cmd.getLevel())
-                    .geoJsonFilePath(storedPath)
-                    .fileHash(storedFile.getHash())
-                    .minLon(BigDecimal.valueOf(bbox[0]))
-                    .minLat(BigDecimal.valueOf(bbox[1]))
-                    .maxLon(BigDecimal.valueOf(bbox[2]))
-                    .maxLat(BigDecimal.valueOf(bbox[3]))
-                    .featureCount(metadata.getFeatureCount())
-                    .build();
+            // ======================================================
+            // 4. 查同区域现有边界
+            // ======================================================
+            AdminBoundary existing = findFirstByRegionId(cmd.getRegionId());
 
-            adminBoundaryMapper.insert(entity);
+            // ======================================================
+            // 5. 冲突处理
+            // ======================================================
+            if (existing != null) {
+                // 5.1 内容完全相同 → 幂等返回
+                if (storedFile.getHash().equals(existing.getFileHash())) {
+                    log.info("边界内容未变化，幂等返回: regionId={}, existingId={}",
+                            cmd.getRegionId(), existing.getId());
+                    // 清理刚上传的重复文件（失败也无所谓，因为是重复内容）
+                    safeDelete(storedPath);
+                    return AdminBoundaryConvert.toResponseDTO(existing);
+                }
 
-            // ---------- 5. 写入 PostGIS 几何 ----------
-            String normalizedGeometry = metadata.getNormalizedGeometry();
-            adminBoundaryMapper.updateGeom(entity.getId(), normalizedGeometry);
+                // 5.2 REJECT：拒绝
+                if (cmd.getMode() == UploadMode.REJECT) {
+                    throw new BusinessException(ResultCode.BOUNDARY_ALREADY_EXISTS,
+                            "该区域已存在边界（id=" + existing.getId()
+                                    + "），如需替换请设置 mode=REPLACE");
+                }
 
-            //自动登记为图层
-            layerMetadataService.registerBoundaryLayer(entity);
+                // 5.3 REPLACE：更新现有记录
+                return doReplace(existing, storedPath, storedFile, metadata, cmd);
+            }
 
-            log.info("边界上传成功: id={}, regionId={}, name={}, features={}, bbox=[{},{},{},{}]",
-                    entity.getId(), cmd.getRegionId(), cmd.getName(),
-                    metadata.getFeatureCount(),
-                    bbox[0], bbox[1], bbox[2], bbox[3]);
-
-            return AdminBoundaryConvert.toResponseDTO(entity);
+            // ======================================================
+            // 6. 新增（无冲突）
+            // ======================================================
+            return doInsert(storedPath, storedFile, metadata, cmd);
 
         } catch (Exception e) {
-            // 业务失败 → 清理已落盘文件（事务回滚管不到磁盘）
-            try {
-                fileUploadService.delete(storedPath);
-            } catch (Exception cleanupEx) {
-                log.warn("清理文件失败，请手动处理: {}", storedPath, cleanupEx);
-            }
+            // 兜底清理新文件（若已手动清理，deleteIfExists 会安全返回 false）
+            safeDelete(storedPath);
             throw e;
+        }
+    }
+
+    // ==========================================================
+    // 内部方法
+    // ==========================================================
+
+    /**
+     * 新增边界记录。
+     */
+    private AdminBoundaryResponseDTO doInsert(String storedPath, StoredFile storedFile,
+                                              FileMetadata metadata,
+                                              AdminBoundaryUploadCommandDTO cmd) {
+        double[] bbox = metadata.getBbox();
+        AdminBoundary entity = AdminBoundary.builder()
+                .regionId(cmd.getRegionId())
+                .name(cmd.getName())
+                .level(cmd.getLevel())
+                .geoJsonFilePath(storedPath)
+                .fileHash(storedFile.getHash())
+                .minLon(BigDecimal.valueOf(bbox[0]))
+                .minLat(BigDecimal.valueOf(bbox[1]))
+                .maxLon(BigDecimal.valueOf(bbox[2]))
+                .maxLat(BigDecimal.valueOf(bbox[3]))
+                .featureCount(metadata.getFeatureCount())
+                .build();
+
+        adminBoundaryMapper.insert(entity);
+        adminBoundaryMapper.updateGeom(entity.getId(), metadata.getNormalizedGeometry());
+
+        // 登记图层
+        layerMetadataService.registerBoundaryLayer(entity);
+
+        log.info("边界新增成功: id={}, regionId={}, name={}, features={}",
+                entity.getId(), cmd.getRegionId(), cmd.getName(),
+                metadata.getFeatureCount());
+
+        return AdminBoundaryConvert.toResponseDTO(entity);
+    }
+
+    /**
+     * 替换现有边界记录。
+     *
+     * <p>核心设计：
+     * <ul>
+     *     <li>保持原记录 id 不变（避免 layerKey 变化导致前端缓存失效）</li>
+     *     <li>更新所有字段 + geom 列</li>
+     *     <li>旧文件在事务提交后删除，避免回滚导致的数据丢失</li>
+     * </ul>
+     */
+    private AdminBoundaryResponseDTO doReplace(AdminBoundary existing,
+                                               String newStoredPath,
+                                               StoredFile newStoredFile,
+                                               FileMetadata metadata,
+                                               AdminBoundaryUploadCommandDTO cmd) {
+        String oldFilePath = existing.getGeoJsonFilePath();
+
+        // 1. 更新实体字段（id 保持不变）
+        double[] bbox = metadata.getBbox();
+        existing.setName(cmd.getName());
+        existing.setLevel(cmd.getLevel());
+        existing.setGeoJsonFilePath(newStoredPath);
+        existing.setFileHash(newStoredFile.getHash());
+        existing.setMinLon(BigDecimal.valueOf(bbox[0]));
+        existing.setMinLat(BigDecimal.valueOf(bbox[1]));
+        existing.setMaxLon(BigDecimal.valueOf(bbox[2]));
+        existing.setMaxLat(BigDecimal.valueOf(bbox[3]));
+        existing.setFeatureCount(metadata.getFeatureCount());
+
+        adminBoundaryMapper.updateById(existing);
+        adminBoundaryMapper.updateGeom(existing.getId(), metadata.getNormalizedGeometry());
+
+        // 2. 更新图层目录
+        layerMetadataService.upsertBoundaryLayer(existing);
+
+        // 3. 旧文件在事务提交后删除
+        final String oldPath = oldFilePath;
+        final Long entityId = existing.getId();
+        if (StrUtil.isNotBlank(oldPath)) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            safeDeleteWithLog(oldPath, entityId);
+                        }
+                    }
+            );
+        }
+
+        log.info("边界替换成功: id={}, regionId={}, name={}, 旧文件待删除={}",
+                existing.getId(), cmd.getRegionId(), cmd.getName(), oldPath);
+
+        return AdminBoundaryConvert.toResponseDTO(existing);
+    }
+
+    /**
+     * 查同区域最新一条边界。
+     */
+    private AdminBoundary findFirstByRegionId(Long regionId) {
+        LambdaQueryWrapper<AdminBoundary> w = new LambdaQueryWrapper<>();
+        w.eq(AdminBoundary::getRegionId, regionId)
+                .orderByDesc(AdminBoundary::getCreatedAt)
+                .last("LIMIT 1");
+        return adminBoundaryMapper.selectOne(w);
+    }
+
+    /**
+     * 安全删除文件，失败静默忽略。
+     */
+    private void safeDelete(String path) {
+        try {
+            fileUploadService.delete(path);
+        } catch (Exception e) {
+            log.warn("文件清理失败（可忽略）: {}", path, e);
+        }
+    }
+
+    /**
+     * 事务提交后删除旧文件，失败仅记日志。
+     */
+    private void safeDeleteWithLog(String path, Long entityId) {
+        try {
+            boolean deleted = fileUploadService.delete(path);
+            if (deleted) {
+                log.info("旧文件已删除: entityId={}, path={}", entityId, path);
+            } else {
+                log.warn("旧文件不存在或已被删除: entityId={}, path={}", entityId, path);
+            }
+        } catch (Exception e) {
+            log.warn("旧文件删除失败，需人工清理: entityId={}, path={}",
+                    entityId, path, e);
         }
     }
 

@@ -106,4 +106,33 @@ public class LayerMetadataServiceImpl implements LayerMetadataService {
     public String buildBoundaryLayerKey(Long boundaryId) {
         return BOUNDARY_KEY_PREFIX + boundaryId;
     }
+
+    @Override
+    public void upsertBoundaryLayer(AdminBoundary boundary) {
+        String layerKey = buildBoundaryLayerKey(boundary.getId());
+
+        LambdaQueryWrapper<LayerMetadata> w = new LambdaQueryWrapper<>();
+        w.eq(LayerMetadata::getLayerKey, layerKey);
+        LayerMetadata existing = layerMetadataMapper.selectOne(w);
+
+        if (existing == null) {
+            registerBoundaryLayer(boundary);
+            return;
+        }
+
+        // 更新现有记录
+        existing.setDisplayName(boundary.getName());
+        existing.setDescription("行政边界：" + boundary.getName());
+        existing.setMinLon(boundary.getMinLon());
+        existing.setMinLat(boundary.getMinLat());
+        existing.setMaxLon(boundary.getMaxLon());
+        existing.setMaxLat(boundary.getMaxLat());
+        existing.setRegionId(boundary.getRegionId());
+        existing.setUpdatedAt(java.time.OffsetDateTime.now());
+
+        layerMetadataMapper.updateById(existing);
+
+        log.info("边界图层已更新: layerKey={}, name={}",
+                layerKey, boundary.getName());
+    }
 }

@@ -17,7 +17,7 @@ import java.util.Set;
 
 @Component
 @Slf4j
-public class GlobalFileHandler implements FileTypeHandler {
+public class GeoJsonFileHandler implements FileTypeHandler {
 
     private static final double MIN_LON = -180,MAX_LON = 180;
     private static final double MIN_LAT = -90,MAX_LAT = 90;
