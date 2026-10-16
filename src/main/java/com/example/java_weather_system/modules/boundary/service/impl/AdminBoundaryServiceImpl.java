@@ -386,7 +386,6 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         // 2.检查文件存在性（区分"记录没了"和"文件丢了"）
         String path = entity.getGeoJsonFilePath();
         if (!fileUploadService.exists(path)) {
-            log.warn("边界文件丢失: id={}, path={}", id, path);
             throw new BusinessException(ResultCode.FILE_NOT_FOUND,
                     "边界文件已丢失，请联系管理员", HttpStatus.NOT_FOUND);
         }
@@ -564,6 +563,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
                 .bbox(AdminBoundaryConvert.toBbox(entity))
                 .build();
     }
+
     //私有方法
     /**
      * 生成下载文件名。

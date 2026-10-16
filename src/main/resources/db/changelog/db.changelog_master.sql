@@ -728,3 +728,66 @@ INSERT INTO layer_metadata (
       'https://t0.tianditu.gov.cn/cia_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=cia&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${TIANDITU_KEY}',
       1, 18, 2, 1.0, FALSE
 WHERE NOT EXISTS (SELECT 1 FROM layer_metadata WHERE layer_key = 'tianditu:cia');
+
+--changeset admin:7 splitStatements:false endDelimiter:;
+--comment: stations 表增加区域关联、采集点管理字段，并登记为图层
+
+-- ============================================================
+-- 1. 加字段
+-- ============================================================
+ALTER TABLE stations
+    ADD COLUMN IF NOT EXISTS region_id             BIGINT,
+    ADD COLUMN IF NOT EXISTS station_code          VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS qweather_location_id  VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS is_active             BOOLEAN DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS is_deleted            BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS deleted_at            TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS updated_at            TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+
+-- 外键
+DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint WHERE conname = 'fk_stations_region'
+        ) THEN
+            ALTER TABLE stations
+                ADD CONSTRAINT fk_stations_region
+                    FOREIGN KEY (region_id) REFERENCES regions(id) ON DELETE CASCADE;
+        END IF;
+    END $$;
+
+-- ============================================================
+-- 2. 索引
+-- ============================================================
+CREATE INDEX IF NOT EXISTS idx_stations_region
+    ON stations(region_id);
+CREATE INDEX IF NOT EXISTS idx_stations_active
+    ON stations(is_active) WHERE is_deleted = false;
+CREATE INDEX IF NOT EXISTS idx_stations_location
+    ON stations USING GIST(location);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_stations_station_code
+    ON stations(station_code) WHERE station_code IS NOT NULL AND is_deleted = false;
+
+-- ============================================================
+-- 3. 中文注释
+-- ============================================================
+COMMENT ON COLUMN stations.region_id            IS '关联的业务区域';
+COMMENT ON COLUMN stations.station_code         IS '采集点编码（唯一，可空）';
+COMMENT ON COLUMN stations.qweather_location_id IS '和风天气 LocationID';
+COMMENT ON COLUMN stations.is_active            IS '是否启用采集';
+COMMENT ON COLUMN stations.is_deleted           IS '软删除标记';
+COMMENT ON COLUMN stations.deleted_at           IS '删除时间';
+COMMENT ON COLUMN stations.updated_at           IS '更新时间';
+
+-- ============================================================
+-- 4. 登记为图层（is_deleted=false 但 default_visible=false）
+-- ============================================================
+INSERT INTO layer_metadata (
+    layer_key, display_name, description, category,
+    layer_type, source_type, geojson_url,
+    min_zoom, max_zoom, display_order, default_opacity, default_visible
+) SELECT
+      'polaris:weather_stations', '气象监测点', '系统主动采集天气数据的点位',
+      'weather', 'vector', 'postgis', '/stations/geojson',
+      0, 22, 150, 1.0, FALSE
+WHERE NOT EXISTS (SELECT 1 FROM layer_metadata WHERE layer_key = 'polaris:weather_stations');
