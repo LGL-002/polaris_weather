@@ -78,7 +78,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         // 2. 通用上传（校验 + 解析 + 存储）
         // ==========================================================
         FileUploadService.UploadResult result =
-                fileUploadService.upload(file, "geojson/" + dirKey);
+                fileUploadService.upload(file, "geojson/" + dirKey,"geojson");
         StoredFile storedFile = result.getStoredFile();
         FileMetadata metadata = result.getMetadata();
         String storedPath = storedFile.getPath();

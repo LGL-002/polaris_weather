@@ -11,6 +11,10 @@ spring:
       max-file-size: 500MB        # 单个文件最大
       max-request-size: 600MB     # 整个请求最大（含所有 form-data 字段）
       file-size-threshold: 2MB   #超过 2MB才写临时文件
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=200,expireAfterWrite=5m
 
   liquibase:
     parameters:

@@ -103,6 +103,40 @@ public class FileUploadService {
                 .build();
     }
 
+    public UploadResult upload(MultipartFile file, String subDir, String expectedType) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("上传文件不能为空");
+        }
+        try {
+            byte[] content = file.getBytes();
+            String originalName = file.getOriginalFilename();
+            String contentType = file.getContentType();
+
+            // 1. 选 Handler
+            FileTypeHandler handler = handlerRegistry.resolve(originalName, contentType);
+
+            // 2. ★ 显式类型校验
+            if (expectedType != null && !expectedType.equals(handler.getType())) {
+                throw new BusinessException(ResultCode.UNSUPPORTED_GEOMETRY_TYPE,
+                        String.format("文件类型不匹配：期望 %s，实际 %s（文件名：%s）",
+                                expectedType, handler.getType(), originalName));
+            }
+
+            // 3. 校验 + 解析
+            FileMetadata metadata = handler.validateAndParse(content, originalName);
+
+            // 4. 存储
+            StoredFile storedFile = storageService.store(content, originalName, subDir);
+
+            return UploadResult.builder()
+                    .storedFile(storedFile)
+                    .metadata(metadata)
+                    .build();
+        } catch (IOException e) {
+            throw new RuntimeException("文件读取失败", e);
+        }
+    }
+
     // ==================== 业务层便捷方法 ====================
 
     /**

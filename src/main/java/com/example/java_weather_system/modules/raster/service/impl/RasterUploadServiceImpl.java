@@ -94,7 +94,7 @@ public class RasterUploadServiceImpl implements RasterUploadService {
 
         // ---------- 2. 通用上传（校验 + 落盘） ----------
         FileUploadService.UploadResult result =
-                fileUploadService.upload(file, "raster/" + cmd.getRegionId());
+                fileUploadService.upload(file, "raster/" + cmd.getRegionId(),"geotiff");
         String storedPath = result.getStoredFile().getPath();
         FileMetadata metadata = result.getMetadata();
 
