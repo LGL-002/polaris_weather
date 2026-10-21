@@ -3,6 +3,7 @@ package com.example.java_weather_system.modules.layer.service;
 import com.example.java_weather_system.modules.boundary.entity.AdminBoundary;
 import com.example.java_weather_system.modules.layer.DTO.command.LayerMetadataQueryCommandDTO;
 import com.example.java_weather_system.modules.layer.DTO.response.LayerMetadataResponseDTO;
+import com.example.java_weather_system.modules.raster.entity.RasterData;
 
 import java.util.List;
 
@@ -44,4 +45,8 @@ public interface LayerMetadataService {
      * </ul>
      */
     void upsertBoundaryLayer(AdminBoundary boundary);
+    /**
+     * 登记栅格图层到图层目录。
+     */
+    void registerRasterLayer(RasterData raster);
 }

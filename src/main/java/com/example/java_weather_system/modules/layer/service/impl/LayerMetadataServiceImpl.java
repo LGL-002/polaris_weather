@@ -9,10 +9,12 @@ import com.example.java_weather_system.modules.layer.convert.LayerMetadataConver
 import com.example.java_weather_system.modules.layer.entity.LayerMetadata;
 import com.example.java_weather_system.modules.layer.mapper.LayerMetadataMapper;
 import com.example.java_weather_system.modules.layer.service.LayerMetadataService;
+import com.example.java_weather_system.modules.raster.entity.RasterData;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -134,5 +136,35 @@ public class LayerMetadataServiceImpl implements LayerMetadataService {
 
         log.info("边界图层已更新: layerKey={}, name={}",
                 layerKey, boundary.getName());
+    }
+
+    @Override
+    public void registerRasterLayer(RasterData raster) {
+        LayerMetadata meta = LayerMetadata.builder()
+                .layerKey("polaris:raster_" + raster.getId())
+                .displayName(raster.getName())
+                .description("栅格数据：" + raster.getName())
+                .category("imagery")
+                .layerType("raster")
+                .sourceType("geoserver")
+                .workspace(raster.getWorkspace())
+                .layerName(raster.getWorkspace() + ":" + raster.getLayerName())  // 前端用全名
+                .wmsUrl(raster.getWmsUrl())
+                .minLon(raster.getMinLon())
+                .minLat(raster.getMinLat())
+                .maxLon(raster.getMaxLon())
+                .maxLat(raster.getMaxLat())
+                .minZoom(0)
+                .maxZoom(16)
+                .displayOrder(10)                               // 栅格在底图之上、边界之下
+                .defaultOpacity(new BigDecimal("0.7"))          // 半透明，不遮挡底图
+                .defaultVisible(false)                          // 默认关闭，用户按需开启
+                .regionId(raster.getRegionId())
+                .build();
+
+        layerMetadataMapper.insert(meta);
+
+        log.info("已登记栅格图层: layerKey={}, layerName={}",
+                meta.getLayerKey(), meta.getLayerName());
     }
 }

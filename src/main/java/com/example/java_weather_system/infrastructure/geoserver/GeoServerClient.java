@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * GeoServer REST API 封装。
@@ -250,5 +251,150 @@ public class GeoServerClient {
      */
     public String buildWmsUrl(String workspace) {
         return config.getUrl() + "/" + workspace + "/wms";
+    }
+
+    // ==========================================================
+    // 5. CoverageStore / Coverage（栅格图层）管理
+    // ==========================================================
+
+    /**
+     * 上传 GeoTIFF 并创建 CoverageStore。
+     *
+     * <p>GeoServer REST API 的"一把梭"接口：
+     * <pre>
+     *   PUT /rest/workspaces/{ws}/coveragestores/{store}/file.geotiff
+     *   Content-Type: image/tiff
+     *   Body: GeoTIFF 二进制
+     * </pre>
+     *
+     * <p>GeoServer 收到后会自动：
+     * <ol>
+     *     <li>在 data dir 里保存文件</li>
+     *     <li>创建 CoverageStore（类型为 GeoTIFF）</li>
+     *     <li>自动创建同名 Coverage（图层）</li>
+     *     <li>解析栅格元数据（宽高、CRS、bbox）</li>
+     * </ol>
+     *
+     * <p><b>幂等性</b>：如果 store 已存在，GeoServer 会返回 500。
+     * 上层应保证 storeName 唯一（我们用 {@code raster_{id}} 命名）。
+     *
+     * @param workspace GeoServer workspace
+     * @param storeName CoverageStore 名（同时会成为 layer 名）
+     * @param content   GeoTIFF 文件字节
+     */
+    public void uploadCoverageStore(String workspace, String storeName, byte[] content) {
+        try {
+            restClient.put()
+                    .uri("/rest/workspaces/{ws}/coveragestores/{store}/file.geotiff",
+                            workspace, storeName)
+                    .contentType(MediaType.valueOf("image/tiff"))
+                    .body(content)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("CoverageStore 已创建: {}/{}", workspace, storeName);
+        } catch (RestClientResponseException e) {
+            throw new GeoServerException(
+                    String.format("创建 CoverageStore 失败: %s/%s, HTTP %d, body=%s",
+                            workspace, storeName, e.getStatusCode().value(), e.getResponseBodyAsString()),
+                    e);
+        }
+    }
+
+    /**
+     * 查询 Coverage 元数据（宽高、CRS、bbox）。
+     *
+     * <p>GeoServer 返回 JSON 结构（截取关键字段）：
+     * <pre>
+     * {
+     *   "coverage": {
+     *     "name": "raster_1",
+     *     "nativeCRS": "GEOGCS[...]",
+     *     "srs": "EPSG:4326",
+     *     "latLonBoundingBox": {
+     *       "minx": 102.0, "miny": 29.0, "maxx": 105.0, "maxy": 32.0
+     *     },
+     *     "dimensions": [
+     *       { "name": "x", "size": 1024 },
+     *       { "name": "y", "size": 1024 }
+     *     ]
+     *   }
+     * }
+     * </pre>
+     *
+     * <p>我们只取 bbox 和 SRS。宽高从 dimensions 取。
+     *
+     * @return 元数据 Map（key: srs / minLon / minLat / maxLon / maxLat / width / height）
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getCoverageInfo(String workspace, String storeName,
+                                               String coverageName) {
+        try {
+            Map<String, Object> body = restClient.get()
+                    .uri("/rest/workspaces/{ws}/coveragestores/{store}/coverages/{cov}.json",
+                            workspace, storeName, coverageName)
+                    .retrieve()
+                    .body(Map.class);
+
+            if (body == null || !body.containsKey("coverage")) {
+                throw new GeoServerException("Coverage 信息为空: " + coverageName);
+            }
+
+            Map<String, Object> coverage = (Map<String, Object>) body.get("coverage");
+            Map<String, Object> result = new java.util.HashMap<>();
+
+            // SRS
+            result.put("srs", coverage.getOrDefault("srs", "EPSG:4326"));
+
+            // BoundingBox
+            Object bboxObj = coverage.get("latLonBoundingBox");
+            if (bboxObj instanceof Map<?, ?> bbox) {
+                result.put("minLon", bbox.get("minx"));
+                result.put("minLat", bbox.get("miny"));
+                result.put("maxLon", bbox.get("maxx"));
+                result.put("maxLat", bbox.get("maxy"));
+            }
+
+            // Dimensions（宽高）
+            Object dimsObj = coverage.get("dimensions");
+            if (dimsObj instanceof List<?> dims) {
+                for (Object d : dims) {
+                    if (d instanceof Map<?, ?> dim) {
+                        String name = String.valueOf(dim.get("name"));
+                        Object size = dim.get("size");
+                        if ("x".equalsIgnoreCase(name)) result.put("width", size);
+                        if ("y".equalsIgnoreCase(name)) result.put("height", size);
+                    }
+                }
+            }
+
+            log.debug("Coverage 信息: {}/{} -> {}", workspace, coverageName, result);
+            return result;
+
+        } catch (RestClientResponseException e) {
+            throw new GeoServerException(
+                    "查询 Coverage 信息失败: " + workspace + "/" + coverageName, e);
+        }
+    }
+
+    /**
+     * 删除图层（含关联的 Coverage + CoverageStore）。
+     *
+     * <p>用 {@code recurse=true} 一次性清理整个 store 及其中的 coverage。
+     */
+    public void deleteCoverageStore(String workspace, String storeName) {
+        try {
+            restClient.delete()
+                    .uri("/rest/workspaces/{ws}/coveragestores/{store}?recurse=true",
+                            workspace, storeName)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("CoverageStore 已删除: {}/{}", workspace, storeName);
+        } catch (RestClientResponseException e) {
+            if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
+                log.info("CoverageStore 不存在，无需删除: {}/{}", workspace, storeName);
+                return;
+            }
+            throw new GeoServerException("删除 CoverageStore 失败: " + storeName, e);
+        }
     }
 }

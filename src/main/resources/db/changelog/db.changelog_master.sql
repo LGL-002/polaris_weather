@@ -791,3 +791,70 @@ INSERT INTO layer_metadata (
       'weather', 'vector', 'postgis', '/stations/geojson',
       0, 22, 150, 1.0, FALSE
 WHERE NOT EXISTS (SELECT 1 FROM layer_metadata WHERE layer_key = 'polaris:weather_stations');
+
+--changeset admin:8 splitStatements:false endDelimiter:;
+--comment: raster_data 表扩展 GeoServer 关联、元数据、状态机字段，并登记栅格图层
+
+-- ============================================================
+-- 1. 加字段
+-- ============================================================
+
+-- GeoServer 关联
+ALTER TABLE raster_data
+    ADD COLUMN IF NOT EXISTS workspace       VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS coverage_store  VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS layer_name      VARCHAR(128),
+    ADD COLUMN IF NOT EXISTS wms_url         VARCHAR(500);
+
+-- 栅格元数据（发布后从 GeoServer 查询填充）
+ALTER TABLE raster_data
+    ADD COLUMN IF NOT EXISTS width           INTEGER,
+    ADD COLUMN IF NOT EXISTS height          INTEGER,
+    ADD COLUMN IF NOT EXISTS band_count      INTEGER,
+    ADD COLUMN IF NOT EXISTS crs             VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS min_lon         DECIMAL(10,6),
+    ADD COLUMN IF NOT EXISTS min_lat         DECIMAL(10,6),
+    ADD COLUMN IF NOT EXISTS max_lon         DECIMAL(10,6),
+    ADD COLUMN IF NOT EXISTS max_lat         DECIMAL(10,6);
+
+-- 状态机与审计
+ALTER TABLE raster_data
+    ADD COLUMN IF NOT EXISTS status          VARCHAR(20) DEFAULT 'PENDING',
+    ADD COLUMN IF NOT EXISTS error_message   TEXT,
+    ADD COLUMN IF NOT EXISTS is_deleted      BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS deleted_at      TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS updated_at      TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+
+-- ============================================================
+-- 2. 索引
+-- ============================================================
+CREATE INDEX IF NOT EXISTS idx_raster_status
+    ON raster_data(status) WHERE is_deleted = false;
+CREATE INDEX IF NOT EXISTS idx_raster_layer_name
+    ON raster_data(layer_name) WHERE layer_name IS NOT NULL;
+
+-- 唯一约束：同一区域同一 dataType 只能有一条 PUBLISHED 记录
+CREATE UNIQUE INDEX IF NOT EXISTS uk_raster_region_type_published
+    ON raster_data(region_id, data_type)
+    WHERE is_deleted = false AND status = 'PUBLISHED';
+
+-- ============================================================
+-- 3. 中文注释
+-- ============================================================
+COMMENT ON COLUMN raster_data.workspace      IS 'GeoServer workspace';
+COMMENT ON COLUMN raster_data.coverage_store IS 'GeoServer CoverageStore 名称';
+COMMENT ON COLUMN raster_data.layer_name     IS 'GeoServer 图层名（workspace:layer 格式）';
+COMMENT ON COLUMN raster_data.wms_url        IS 'WMS 服务地址';
+COMMENT ON COLUMN raster_data.width          IS '栅格宽度（像素）';
+COMMENT ON COLUMN raster_data.height         IS '栅格高度（像素）';
+COMMENT ON COLUMN raster_data.band_count     IS '波段数';
+COMMENT ON COLUMN raster_data.crs            IS '坐标系（如 EPSG:4326）';
+COMMENT ON COLUMN raster_data.min_lon        IS '外接矩形最小经度';
+COMMENT ON COLUMN raster_data.min_lat        IS '外接矩形最小纬度';
+COMMENT ON COLUMN raster_data.max_lon        IS '外接矩形最大经度';
+COMMENT ON COLUMN raster_data.max_lat        IS '外接矩形最大纬度';
+COMMENT ON COLUMN raster_data.status         IS '状态：PENDING（待处理）/ PROCESSING（处理中）/ PUBLISHED（已发布）/ FAILED（失败）';
+COMMENT ON COLUMN raster_data.error_message  IS '失败原因（status=FAILED 时有值）';
+COMMENT ON COLUMN raster_data.is_deleted     IS '软删除标记';
+COMMENT ON COLUMN raster_data.deleted_at     IS '删除时间';
+COMMENT ON COLUMN raster_data.updated_at     IS '更新时间';
