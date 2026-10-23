@@ -91,6 +91,8 @@ public enum ResultCode {
     TOKEN_GENERATE_FAILED("20011", "token 生成失败"),
     /** 访问未授权 */
     ACCESS_UNAUTHORIZED("20012", "访问未授权"),
+    /*和风天气API错误*/
+    WEATHER_API_ERROR("20013","和风天气API错误"),
 
     // ==========================================================
     // 30xxx 参数校验

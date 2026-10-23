@@ -10,7 +10,11 @@ public class WeatherForecastCommandDTO {
     @NotNull(message = "区域ID不能为空")
     private Long regionId;
 
-    @Min(value = 1, message = "预报天数最小为1")
-    @Max(value = 10, message = "预报天数最大为10")
-    private Integer days = 7;//默认7天
+    /**
+     * 查询天数，默认 7。
+     * <p>上限 15（和风天气 API 最多 15 天）。
+     */
+    @Min(value = 1, message = "天数不能小于 1")
+    @Max(value = 15, message = "天数不能超过 15")
+    private Integer days = 7;
 }

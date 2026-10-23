@@ -3,6 +3,8 @@ package com.example.java_weather_system.infrastructure.qweather;
 
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
+import com.example.java_weather_system.common.exception.BusinessException;
+import com.example.java_weather_system.common.exception.ResultCode;
 import com.example.java_weather_system.infrastructure.qweather.DTO.CityInfoDTO;
 import com.example.java_weather_system.modules.weather.DTO.forecast.response.DailyForecastResponseDTO;
 import com.example.java_weather_system.modules.weather.DTO.data.response.WeatherDataCurrentResponseDTO;
@@ -11,13 +13,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-
+@Slf4j
 @Component
 public class QWeatherClient {
 
@@ -54,15 +57,29 @@ public class QWeatherClient {
 
     //获取天气预报
     public List<DailyForecastResponseDTO> getWeatherForecast(BigDecimal lat, BigDecimal lon, Integer days) {
-        String url = UriComponentsBuilder.fromHttpUrl(qWeatherConfig.getGeoHost() + qWeatherConfig.getWeatherForecast() +"/" + lat + "/" + lon)
-                .queryParamIfPresent("days", Optional.ofNullable(days))
+        // ✅ 限制天数，V1 接口上限为 10
+        int safeDays = (days == null || days < 1) ? 7 : Math.min(days, 10);
+        String url = UriComponentsBuilder.fromHttpUrl(qWeatherConfig.getGeoHost() + qWeatherConfig.getWeatherForecast())
+                .pathSegment(lat.toPlainString(), lon.toPlainString())
+                .queryParamIfPresent("days", Optional.of(safeDays))
                 .queryParam("localTime", true)   // 返回本地时间
                 .toUriString();
+        log.info(url);
         try (HttpResponse response = HttpRequest.get(url)
                 .header("X-QW-Api-Key", qWeatherConfig.getKey())
                 .timeout(10000)
                 .execute()) {
+
+            // ✅ 新增：先校验 HTTP 状态码
+            if (!response.isOk()) {
+                String body = response.body();
+                log.error("和风天气预报请求失败: status={}, url={}, body={}",
+                        response.getStatus(), url, body);
+                throw new BusinessException(ResultCode.WEATHER_API_ERROR,
+                        "和风天气预报请求失败，HTTP " + response.getStatus());
+            }
             String json = response.body();  // 🟢 自动解压
+            log.debug("和风天气预报原始响应: {}", json);
             return parseWeatherForecast(json);
         } catch (Exception e) {
             throw new RuntimeException("和风天气 API 调用失败", e);
@@ -120,11 +137,21 @@ public class QWeatherClient {
     private List<DailyForecastResponseDTO> parseWeatherForecast(String json) {
         try {
             JsonNode root = objectMapper.readTree(json);
+            // ✅ 新增：和风错误对象检查
+            if (root.has("error")) {
+                String title = root.path("error").path("title").asText();
+                String detail = root.path("error").path("detail").asText();
+                throw new BusinessException(ResultCode.WEATHER_API_ERROR,
+                        "和风天气接口报错: " + title + " - " + detail);
+            }
 
             // 解析 days 数组
             JsonNode daysNode = root.path("days");
-            if (!daysNode.isArray()) {
-                throw new RuntimeException("和风天气每日预报响应缺少days数组");
+            if (!daysNode.isArray() || daysNode.isEmpty()) {
+                // ✅ 把原始 json 截断后放入异常，方便定位
+                String preview = json.length() > 500 ? json.substring(0, 500) + "..." : json;
+                throw new BusinessException(ResultCode.WEATHER_API_ERROR,
+                        "和风天气响应缺少 days 数组，原始响应: " + preview);
             }
             List<DailyForecastResponseDTO> result = new ArrayList<>();
             for (JsonNode node : daysNode) {
