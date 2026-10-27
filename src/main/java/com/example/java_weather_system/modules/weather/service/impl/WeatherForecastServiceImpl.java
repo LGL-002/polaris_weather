@@ -22,8 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.util.Collections;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -98,22 +97,19 @@ public class WeatherForecastServiceImpl implements WeatherForecastService {
      * <p>查询逻辑：
      * <ul>
      *     <li>只要 {@code forecast_date >= today}（未来）</li>
-     *     <li>按日期降序取前 N 条（保证是最新的 N 天）</li>
-     *     <li>反转成升序（前端按时间线展示）</li>
+     *     <li>按日期升序取前 N 条（从今天/明天开始的 N 天，而不是日期范围里最晚的 N 天）</li>
      * </ul>
      */
     private List<WeatherForecast> queryFromDb(Long regionId, int days) {
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
 
         LambdaQueryWrapper<WeatherForecast> w = new LambdaQueryWrapper<>();
         w.eq(WeatherForecast::getRegionId, regionId)
                 .ge(WeatherForecast::getForecastDate, today)
-                .orderByDesc(WeatherForecast::getForecastDate)
+                .orderByAsc(WeatherForecast::getForecastDate)
                 .last("LIMIT " + days);
 
-        List<WeatherForecast> list = weatherForecastMapper.selectList(w);
-        Collections.reverse(list);
-        return list;
+        return weatherForecastMapper.selectList(w);
     }
 
     /**
@@ -232,7 +228,7 @@ public class WeatherForecastServiceImpl implements WeatherForecastService {
         // 4. 覆盖写：先删今天及以后，再批量 upsert
         //    为什么还要删？因为 API 可能返回的日期范围缩小（比如原来 15 天，现在 10 天）
         //    delete 保证"旧的未来数据被清掉"，upsert 保证"新数据被写入"
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         LambdaQueryWrapper<WeatherForecast> deleteWrapper = new LambdaQueryWrapper<>();
         deleteWrapper.eq(WeatherForecast::getRegionId, regionId)
                 .ge(WeatherForecast::getForecastDate, today);

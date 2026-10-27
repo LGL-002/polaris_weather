@@ -110,6 +110,7 @@ public class WeatherDataServiceImpl implements WeatherDataService {
         }
         List<WeatherDataListResponseDTO> weatherDataList = dataPage.getRecords().stream()
                 .map(WeatherDataConvert::ToResponseDTO)
+                .peek(dto -> dto.setRegionName(region.getName()))
                 .toList();
         return new PageResponseDTO<>(
                 weatherDataList,
@@ -136,7 +137,9 @@ public class WeatherDataServiceImpl implements WeatherDataService {
         if (entity == null){
             throw new BusinessException(ResultCode.WEATHER_REGION_EMPTY, HttpStatus.NOT_FOUND);
         }
-        return WeatherDataConvert.ToResponseDTO(entity);
+        WeatherDataListResponseDTO result = WeatherDataConvert.ToResponseDTO(entity);
+        result.setRegionName(region.getName());
+        return result;
     }
 
     //通用方法

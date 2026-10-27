@@ -397,4 +397,63 @@ public class GeoServerClient {
             throw new GeoServerException("删除 CoverageStore 失败: " + storeName, e);
         }
     }
+
+    /**
+     * 更新 Coverage 的 title（显示名）。
+     *
+     * <p><b>为什么需要单独更新 title？</b>
+     * GeoServer 的 Coverage 有两个名字：
+     * <ul>
+     *     <li>{@code name}：技术标识，WMS URL 里用，必须唯一且 URL 安全</li>
+     *     <li>{@code title}：显示名，GeoServer 后台和 GetCapabilities 返回</li>
+     * </ul>
+     *
+     * <p>我们上传时用 {@code raster_{id}} 做 name 保证唯一，
+     * 但 title 应该设置成用户可读的中文名。
+     *
+     * <p>REST API：
+     * <pre>
+     *   PUT /rest/workspaces/{ws}/coveragestores/{store}/coverages/{cov}
+     *   Body: {"coverage": {"title": "新标题"}}
+     * </pre>
+     *
+     * <p>注意：Coverage 的 name 不能通过此接口修改，只能改 title 等元数据。
+     */
+    public void updateCoverageTitle(String workspace, String storeName,
+                                    String coverageName, String title) {
+        try {
+            // JSON 请求体，简单对象，用 Map 构造避免引入额外 DTO
+            String body = """
+            {"coverage": {"title": "%s"}}
+            """.formatted(escapeJson(title));
+
+            restClient.put()
+                    .uri("/rest/workspaces/{ws}/coveragestores/{store}/coverages/{cov}",
+                            workspace, storeName, coverageName)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .toBodilessEntity();
+
+            log.info("Coverage title 已更新: {}/{} -> {}", workspace, coverageName, title);
+        } catch (RestClientResponseException e) {
+            throw new GeoServerException(
+                    String.format("更新 Coverage title 失败: %s/%s, HTTP %d",
+                            workspace, coverageName, e.getStatusCode().value()), e);
+        }
+    }
+
+    /**
+     * JSON 字符串转义：只处理必要的字符。
+     *
+     * <p>title 里可能有中文（UTF-8 直接传即可），
+     * 需要转义的只有双引号、反斜杠、换行。
+     */
+    private String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+    }
 }

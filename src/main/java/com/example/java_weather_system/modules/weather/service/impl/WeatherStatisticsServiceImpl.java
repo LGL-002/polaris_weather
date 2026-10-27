@@ -4,6 +4,7 @@ import com.example.java_weather_system.modules.weather.DTO.statistics.command.We
 import com.example.java_weather_system.modules.weather.DTO.statistics.response.DailyStatisticsResponseDTO;
 import com.example.java_weather_system.modules.weather.DTO.statistics.response.MonthlyStatisticsResponseDTO;
 import com.example.java_weather_system.modules.weather.DTO.statistics.response.WeatherStatisticsResponseDTO;
+import com.example.java_weather_system.modules.weather.DTO.statistics.response.YearlyStatisticsResponseDTO;
 import com.example.java_weather_system.common.exception.ResultCode;
 import com.example.java_weather_system.modules.region.entity.Region;
 import com.example.java_weather_system.common.exception.BusinessException;
@@ -39,31 +40,36 @@ public class WeatherStatisticsServiceImpl implements WeatherStatisticsService {
             throw new BusinessException(ResultCode.REGION_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
 
-        //默认时间范围
-        LocalDate endDate = commandDTO.getEndDate() != null ? commandDTO.getEndDate() : LocalDate.now();
-        LocalDate startDate = commandDTO.getStartDate() != null ? commandDTO.getStartDate() : endDate.minusDays(30);
+        //时间范围：不传则查询全部历史数据（null 由 Mapper 动态 SQL 跳过过滤条件）
+        LocalDate endDate = commandDTO.getEndDate();
+        LocalDate startDate = commandDTO.getStartDate();
 
-        if ("monthly".equals(commandDTO.getGroupBy())){
-            List<MonthlyStatisticsResponseDTO> monthlyStats = getMonthlyStats(commandDTO.getRegionId(), startDate, endDate);
-            return WeatherStatisticsResponseDTO.builder()
+        return switch (commandDTO.getGroupBy() == null ? "daily" : commandDTO.getGroupBy()) {
+            case "monthly" -> WeatherStatisticsResponseDTO.builder()
                     .regionId(region.getId())
                     .regionName(region.getName())
                     .groupBy(commandDTO.getGroupBy())
                     .metric(commandDTO.getMetric())
                     .statType(commandDTO.getStatType())
-                    .statistics(monthlyStats)
+                    .statistics(getMonthlyStats(commandDTO.getRegionId(), startDate, endDate))
                     .build();
-        }else {
-            List<DailyStatisticsResponseDTO> dailyStats = getDailyStats(commandDTO.getRegionId(), startDate, endDate);
-            return WeatherStatisticsResponseDTO.builder()
+            case "yearly" -> WeatherStatisticsResponseDTO.builder()
                     .regionId(region.getId())
                     .regionName(region.getName())
                     .groupBy(commandDTO.getGroupBy())
                     .metric(commandDTO.getMetric())
                     .statType(commandDTO.getStatType())
-                    .statistics(dailyStats)
+                    .statistics(getYearlyStats(commandDTO.getRegionId(), startDate, endDate))
                     .build();
-        }
+            default -> WeatherStatisticsResponseDTO.builder()
+                    .regionId(region.getId())
+                    .regionName(region.getName())
+                    .groupBy(commandDTO.getGroupBy())
+                    .metric(commandDTO.getMetric())
+                    .statType(commandDTO.getStatType())
+                    .statistics(getDailyStats(commandDTO.getRegionId(), startDate, endDate))
+                    .build();
+        };
     }
 
     //私有方法
@@ -78,6 +84,13 @@ public class WeatherStatisticsServiceImpl implements WeatherStatisticsService {
         List<Map<String,Object>> result = weatherDataMapper.getMonthlyStatistics(regionId,startDate,endDate);
         return result.stream()
                 .map(this::toMonthlyStats)
+                .toList();
+    }
+
+    private List<YearlyStatisticsResponseDTO> getYearlyStats(Long regionId, LocalDate startDate, LocalDate endDate){
+        List<Map<String,Object>> result = weatherDataMapper.getYearlyStatistics(regionId,startDate,endDate);
+        return result.stream()
+                .map(this::toYearlyStats)
                 .toList();
     }
 
@@ -105,6 +118,22 @@ public class WeatherStatisticsServiceImpl implements WeatherStatisticsService {
         return MonthlyStatisticsResponseDTO.builder()
                 .year(((Number) row.get("year")).intValue())
                 .month(((Number) row.get("month")).intValue())
+                .avgTemperature((BigDecimal) row.get("avg_temperature"))
+                .maxTemperature((BigDecimal) row.get("max_temperature"))
+                .minTemperature((BigDecimal) row.get("min_temperature"))
+                .avgHumidity((BigDecimal) row.get("avg_humidity"))
+                .avgWindSpeed((BigDecimal) row.get("avg_wind_speed"))
+                .totalPrecipitation((BigDecimal) row.get("total_precipitation"))
+                .dataCount(dataCount)
+                .build();
+    }
+
+    private YearlyStatisticsResponseDTO toYearlyStats(Map<String, Object> row) {
+        Number dataCountNum = (Number) row.get("dataCount");
+        int dataCount = dataCountNum != null ? dataCountNum.intValue() : 0;
+
+        return YearlyStatisticsResponseDTO.builder()
+                .year(((Number) row.get("year")).intValue())
                 .avgTemperature((BigDecimal) row.get("avg_temperature"))
                 .maxTemperature((BigDecimal) row.get("max_temperature"))
                 .minTemperature((BigDecimal) row.get("min_temperature"))

@@ -858,3 +858,38 @@ COMMENT ON COLUMN raster_data.error_message  IS '失败原因（status=FAILED �
 COMMENT ON COLUMN raster_data.is_deleted     IS '软删除标记';
 COMMENT ON COLUMN raster_data.deleted_at     IS '删除时间';
 COMMENT ON COLUMN raster_data.updated_at     IS '更新时间';
+
+--changeset admin:9 splitStatements:false endDelimiter:;
+--comment: weather_data 加唯一索引（CSV 幂等）+ data_source 来源标识
+
+-- ============================================================
+-- 1. 清理历史重复数据（保留 id 最小的一条）
+-- ============================================================
+DELETE FROM weather_data a
+USING weather_data b
+WHERE a.id > b.id
+  AND a.region_id = b.region_id
+  AND a.observed_at = b.observed_at;
+
+-- ============================================================
+-- 2. 加唯一索引
+-- ============================================================
+CREATE UNIQUE INDEX IF NOT EXISTS uk_weather_data_region_time
+    ON weather_data(region_id, observed_at);
+
+-- ============================================================
+-- 3. 加 data_source 字段
+-- ============================================================
+ALTER TABLE weather_data
+    ADD COLUMN IF NOT EXISTS data_source VARCHAR(20) DEFAULT 'API';
+
+CREATE INDEX IF NOT EXISTS idx_weather_data_source
+    ON weather_data(data_source);
+
+-- ============================================================
+-- 4. 中文注释
+-- ============================================================
+COMMENT ON INDEX uk_weather_data_region_time
+    IS 'CSV 导入幂等：同一区域同一时刻只保留一条记录';
+COMMENT ON COLUMN weather_data.data_source
+    IS '数据来源：API（和风天气）/ CSV（用户导入）/ MANUAL（手工录入）/ STATION（采集点）';

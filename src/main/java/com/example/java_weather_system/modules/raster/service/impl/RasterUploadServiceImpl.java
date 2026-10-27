@@ -133,6 +133,9 @@ public class RasterUploadServiceImpl implements RasterUploadService {
             byte[] fileContent = fileUploadService.load(storedPath);
             geoServerClient.uploadCoverageStore(workspace, storeName, fileContent);
 
+            // 设置可读的title(GeoServer 后台显示用)
+            geoServerClient.updateCoverageTitle(workspace,storeName,storeName,cmd.getName());
+
             // ---------- 6. 从 GeoServer 查询元数据 ----------
             Map<String, Object> coverageInfo =
                     geoServerClient.getCoverageInfo(workspace, storeName, storeName);

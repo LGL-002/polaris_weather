@@ -17,6 +17,16 @@ public class WeatherData {
     @TableField("region_id")
     private Long regionId;
 
+    /**
+     * 数据来源：API / CSV / MANUAL / STATION。
+     *
+     * <p>API —— 和风天气定时拉取
+     * <p>CSV —— 用户通过 CSV 批量导入
+     * <p>MANUAL —— 管理员手工录入
+     * <p>STATION —— 从采集点获取
+     */
+    private String dataSource;
+
     // 天气现象
     @TableField("condition_text")
     private String conditionText;
