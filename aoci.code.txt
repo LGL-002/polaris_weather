@@ -1,0 +1,419 @@
+#AOCI-CODE-VOLUME: 1
+
+===/<repository>/===
+-files  Measure-Object -Line[ZZ1T]: F:误生成的命令输出文件，内容为 git show --stat 的提交统计文本，不是代码或配置。 | R:- | A:无 | S:文件名含 "-" 与空格，需 -LiteralPath；无引用可删。
+.gitattributes[FV2T]: F:声明换行策略：mvnw 用 LF、*.cmd 用 CRLF，保证跨平台脚本可执行。 | R:code:mvnw, code:mvnw.cmd | A:无 | S:IDE 自动换行转换会破坏该约定。
+.gitignore[FV4T]: F:忽略构建产物、IDE 配置、日志、运行期 data/ 与本地敏感配置（application-local.yml、*.env）。 | R:code:.gitattributes | A:data/, application-local.yml | S:data/ 整体忽略但保留 .gitkeep；密钥必须放 local 命名文件才不会被追踪。
+AGENTS.md[SV8S]: F:跨工具协作入口：指向 project_rules.md，内嵌协作分档、核心约束速览与变更审计规则，并含 AOCI 托管的仓库认知区块。 | R:code:.trae/rules/project_rules.md, code:aoci.txt, code:AI_CHANGELOG.md | A:协作分档, 核心约束速览, 变更审计 | S:产生文件写入的任务必须向 AI_CHANGELOG.md 追加记录；aoci:begin/end 区块由 AOCI 维护勿手改；规则变更应写 project_rules.md。
+HELP.md[SV1T]: F:Spring Initializr 模板残留文档，链接指向 Spring Boot 4.1.0 与 JDBC/Web 指南。 | R:- | A:无 | S:模板残留，不可据此判断项目版本（实际 3.3.4）。
+deploy-backend.sh[OV5T]: F:部署脚本：mvnw 打包 → scp 上传 JAR 至 /opt/polaris/app.jar → ssh systemctl restart polaris。 | R:code:mvnw, code:pom.xml | A:SERVER_IP, SERVER_USER, LOCAL_JAR_PATH | S:主机改由环境变量注入，未导出 SERVER_IP 时脚本以参数展开报错退出；SERVER_USER 缺省 root；改端口须同步 systemd。
+mvnw[XV3M]: F:Apache Maven Wrapper 3.3.4 的 Unix 启动脚本，按 properties 下载并执行固定版本 Maven。 | R:code:.mvn/wrapper/maven-wrapper.properties | A:无 | S:必须保持 LF 换行，否则 Linux 下无法执行。
+mvnw.cmd[XV3M]: F:Maven Wrapper 的 Windows 批处理启动脚本，定位/下载 Maven 并转发参数。 | R:code:.mvn/wrapper/maven-wrapper.properties | A:无 | S:必须保持 CRLF，删除会导致 Windows 构建失败。
+pom.xml[FV9S]: F:Maven 构建描述：Spring Boot 3.3.4 父 POM、Java 17，锁定 MyBatis-Plus 3.5.7、PostgreSQL、java-jwt、Hutool、JTS、Caffeine；测试侧含 Testcontainers、JaCoCo 与 surefire 配置。 | R:code:mvnw, code:HELP.md | A:spring-boot-starter-parent, mybatis-plus-spring-boot3-starter, jacoco-maven-plugin, maven-surefire-plugin | S:技术栈版本锁定，新增依赖须先获授权；Testcontainers 版本由 Boot BOM 管理；surefire 强制 api.version=1.44，因 TC 1.19 默认 1.32 被 Docker 29（最低 1.40）以 400 拒绝。
+AI_CHANGELOG.md[SG7S]: F:AI 变更审计日志：按任务记录要求、改动、影响、验证方式与遗留，并含仓库文件地图、阅读指南与全局待办。 | R:code:AGENTS.md | A:变更记录, 文件地图, 当前待办 | S:每条任务追加一条且不改写历史；编号连续递增；aoci*.txt 等工具托管资产单独注明；未写记录视为任务未完成。
+
+===/<repository>/.mvn/wrapper/===
+maven-wrapper.properties[RV3T]: F:Maven Wrapper 配置：锁定 Maven 3.9.16，distributionType=only-script。 | R:code:mvnw, code:mvnw.cmd | A:distributionUrl, wrapperVersion | S:only-script 不携带 wrapper jar，首次构建需联网。
+
+===/<repository>/.trae/rules/===
+project_rules.md[SC9L]: F:项目宪法：技术栈锁定、包职责、代码规范、架构铁律、PostGIS/Liquibase/API/错误码/部署约定、禁止清单与技术债。 | R:code:AGENTS.md, code:pom.xml, code:src/main/resources/db/changelog/db.changelog_master.sql | A:架构铁律, 禁止清单, 协作分档, 已知技术债 | S:优先级高于 AI 默认行为：改代码前须给指导书并获授权；技术栈锁定，不得擅自升级依赖、新增框架或修改已执行 changeset；自定义文案只能用 BusinessException.withMessage。
+
+===/<repository>/src/main/java/com/example/java_weather_system/===
+JavaWeatherSystemApplication.java[EG8T]: F:Spring Boot 启动类，启用 @EnableScheduling 定时调度；Mapper 扫描已移交 MybatisPlusConfig。 | R:code:src/main/java/com/example/java_weather_system/config/MybatisPlusConfig.java | A:main, @EnableScheduling | S:启动类不再声明 @MapperScan，使 @WebMvcTest 切片不会连带注册 Mapper；新增 Mapper 仍必须位于 *.mapper 包。
+
+===/<repository>/src/main/java/com/example/java_weather_system/common/DTO/===
+ValueUnitDTO.java[CG4T]: F:通用泛型 DTO，把指标值与单位成对返回前端。 | R:- | A:ValueUnitDTO, value, unit | S:无
+
+===/<repository>/src/main/java/com/example/java_weather_system/common/config/===
+CacheConfig.java[FP5T]: F:开启 Spring Cache 抽象，底层缓存实现由配置（Caffeine）提供。 | R:code:pom.xml | A:@EnableCaching | S:不要代码内 new Caffeine，切 Redis 只改 spring.cache.type。
+
+===/<repository>/src/main/java/com/example/java_weather_system/common/enums/===
+LayerCategory.java[CG5T]: F:图层业务分类枚举：BASE/BOUNDARY/WEATHER/IMAGERY。 | R:- | A:BASE, BOUNDARY, WEATHER, IMAGERY | S:取值需与 layer_metadata 数据保持一致。
+LayerSourceType.java[CD6T]: F:图层数据源枚举：POSTGIS、GEOSERVER、TIANDITU、XYZ，决定前端加载方式。 | R:- | A:POSTGIS, GEOSERVER, TIANDITU, XYZ | S:只允许四种取值，新增需同步前端分发与库约束。
+LayerType.java[CD5T]: F:渲染类型枚举：VECTOR（GeoJSON）、RASTER（WMS）、TILE（XYZ）。 | R:- | A:VECTOR, RASTER, TILE | S:前端按此分发 VectorSource/TileWMS/XYZ。
+UploadMode.java[CD5T]: F:上传冲突模式：REJECT 拒绝覆盖、REPLACE 替换旧记录并保持 id。 | R:- | A:REJECT, REPLACE | S:REPLACE 须配合事务提交后清理旧文件。
+
+===/<repository>/src/main/java/com/example/java_weather_system/common/exception/===
+BusinessException.java[CG8T]: F:业务异常：携带错误码、data 与 HTTP 状态，提供 withMessage/withMessageAndStatus 输出自定义文案。 | R:code:src/main/java/com/example/java_weather_system/common/exception/GlobalExceptionHandler.java, code:src/main/java/com/example/java_weather_system/common/exception/ResultCode.java | A:withMessage, withMessageAndStatus, httpStatus | S:new BusinessException(RC, "文案") 的第二参是 data，自定义文案必须走静态工厂，否则前端只见默认 message。
+GlobalExceptionHandler.java[CG8S]: F:全局异常兜底：业务异常按自带状态码返回；参数/绑定/约束/JSON/路由/方法/上传超限/拒绝访问映射 400/404/405/413/403，未知异常 500。 | R:code:src/main/java/com/example/java_weather_system/common/exception/BusinessException.java, code:src/main/java/com/example/java_weather_system/common/exception/ResultCode.java, code:src/main/java/com/example/java_weather_system/common/response/Result.java | A:handleBusinessException, handleValidationException, handleException | S:统一用 ResponseEntity 返回真实状态码；Controller 内不要 try/catch；业务异常记 warn，系统异常记 error。
+ResultCode.java[CG9M]: F:5 位错误码枚举，模块前缀 00/10/20/30/40/50/60/70/80/90，是错误码唯一事实来源。 | R:code:src/main/java/com/example/java_weather_system/common/exception/GlobalExceptionHandler.java, code:src/main/java/com/example/java_weather_system/common/util/ResponseUtil.java | A:getCode, getMessage, SUCCESS, SYSTEM_ERROR | S:新增码只能追加到既有段并先在此定义；改文案需评估前端依赖；规则文档只写分段、不复制具体码值。
+
+===/<repository>/src/main/java/com/example/java_weather_system/common/response/===
+PageResponseDTO.java[CG6T]: F:统一分页结构 list/total/pageNum/pageSize/pages，构造时按 total/pageSize 向上取整。 | R:- | A:PageResponseDTO, pages | S:pageSize 为 null/0 时 pages 置 0，避免除零。
+Result.java[CG8T]: F:统一响应包装 code/message/data，提供 success/error 工厂，成功码取 ResultCode.SUCCESS。 | R:code:src/main/java/com/example/java_weather_system/common/exception/ResultCode.java | A:success, error | S:Service 失败应抛 BusinessException，不要返回 Result.error。
+
+===/<repository>/src/main/java/com/example/java_weather_system/common/util/===
+CollectionUtils.java[CG3T]: F:集合工具：List 按 key 提取为 Map，空集合返回 Map.of() 避免 NPE。 | R:- | A:toMap | S:key 重复会抛 IllegalStateException。
+CsvHeaderUtils.java[CG7S]: F:CSV 表头规范化：维护 19 个 weather_data 字段的中英文/缩写别名映射与规范列集合。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/impl/CsvFileHandler.java, code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherCsvUploadServiceImpl.java | A:HEADER_ALIAS, SUPPORTED_COLUMNS, normalize | S:表头校验与行级解析共用同一映射，改别名须保持两处语义一致。
+MyMetaObjectHandler.java[CG4T]: F:MyBatis-Plus 插入填充：未赋值时补 uuid 与 createdAt。 | R:- | A:insertFill | S:字段须声明 fill 才生效；createdAt 必须用 OffsetDateTime 填充，改成 LocalDateTime 会被 strictInsertFill 类型比对静默跳过，created_at 入库为 null。
+ResponseUtil.java[CS6T]: F:过滤器侧错误响应工具：按 ResultCode 映射 401/403/400 并写出 JSON 格式 Result。 | R:code:src/main/java/com/example/java_weather_system/common/exception/ResultCode.java, code:src/main/java/com/example/java_weather_system/common/response/Result.java | A:writeError | S:仅供 Security 过滤器链使用，Controller 异常走全局处理器。
+
+===/<repository>/src/main/java/com/example/java_weather_system/config/===
+CorsConfig.java[FN6T]: F:CORS 配置：允许 localhost/127.0.0.1 任意端口、常用方法与全部请求头，暴露下载相关响应头，允许凭证，预检缓存 1 小时。 | R:- | A:corsConfigurationSource, setExposedHeaders | S:生产域名未加入白名单，上线需补否则跨域失败。
+MybatisPlusConfig.java[MG6T]: F:注册 MyBatis-Plus 分页拦截器并绑定 DbType.POSTGRE_SQL，同时承担 @MapperScan("**.mapper") 扫描。 | R:code:pom.xml, code:src/main/java/com/example/java_weather_system/JavaWeatherSystemApplication.java | A:mybatisPlusInterceptor, PaginationInnerInterceptor | S:缺少 DbType 会生成 MySQL 风格分页 SQL 报错；@MapperScan 放这里是为了让 Web 切片测试不加载 Mapper（本类不在切片内）。
+SecurityConfig.java[ES8T]: F:Spring Security 无状态 JWT 过滤链：公开路径白名单、禁用 CSRF、401/403 手写 JSON 兜底。 | R:code:src/main/java/com/example/java_weather_system/security/JwtAuthenticationFilter.java, code:src/main/java/com/example/java_weather_system/config/WebConfig.java | A:securityFilterChain, PUBLIC_PATHS, isPublicPATH, jwtAuthenticationFilter | S:PUBLIC_PATHS 里已写死 /api/v1 前缀；新增公开接口必须同步该数组。401/403 响应体是手写 JSON（code 20001/20007），绕过 Result 与全局异常处理器；Swagger 路径已放行但项目并未引入依赖。
+UploadConfig.java[FC5T]: F:绑定 app.upload：GeoJSON 存储目录与单文件大小上限（默认 10MB）。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileUploadService.java | A:geojsonDir, maxFileSize | S:默认 10MB 与 Servlet 500MB、CSV 50MB 三处上限并存，实际生效值看 application.yaml；DataSize 必须用 org.springframework.util.unit.DataSize。
+WebConfig.java[EC8T]: F:Web MVC 配置：为所有 @RestController 自动追加 /api/v1 路径前缀。 | R:code:src/main/java/com/example/java_weather_system/config/SecurityConfig.java | A:configurePathMatch, addPathPrefix | S:Controller 的 @RequestMapping 不得再手写 /api/v1，否则路径重复；SecurityConfig.PUBLIC_PATHS 依赖该前缀；非 @RestController 的处理器不受影响。
+
+===/<repository>/src/main/java/com/example/java_weather_system/infrastructure/filehandler/===
+FileMetadata.java[CG5T]: F:文件解析结果的统一元数据契约：type/geomType/bbox/featureCount 公共字段加 extra 扩展。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandler.java, code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/impl/GeoJsonFileHandler.java | A:FileMetadata, normalizedGeometry, extra | S:normalizedGeometry 是提取后的裸几何而非 FeatureCollection，可直接喂 ST_GeomFromGeoJSON；类型专属信息塞 extra，不为每种类型建子类。
+FileTypeHandler.java[CE8T]: F:文件类型处理器扩展点：supports 判定归属、getType 返回标识、validateAndParse 校验并解析元数据。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandlerRegistry.java, code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileMetadata.java | A:supports, getType, validateAndParse | S:新增类型只加 @Component 实现，不要改 FileUploadService；此处只做格式校验，业务约束（如边界只能是 Polygon）留在业务 Service；校验时文件尚未落盘，抛异常即中断无需清理。
+FileTypeHandlerRegistry.java[AC6T]: F:处理器注册表：启动时收集全部 FileTypeHandler，支持按文件名/MIME 正向选择与按类型反向查找。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandler.java, code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileUploadService.java | A:resolve, getByType | S:多个实现同时 supports 时取 Bean 顺序第一个（.json 归 GeoJsonFileHandler）；找不到即抛 FILE_TYPE_NOT_SUPPORTED。
+FileUploadService.java[AD8S]: F:文件上传编排唯一入口：读字节 → 选处理器 → 校验解析 → 落盘，并向业务层暴露 load/delete/exists。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandlerRegistry.java, code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandler.java, code:src/main/java/com/example/java_weather_system/infrastructure/storage/StorageService.java | A:upload, load, delete, exists, UploadResult | S:类上禁止加 @Transactional（文件不受事务控制）；业务层不得直接注入 StorageService，只能走 load/delete；带 expectedType 的重载不匹配抛 UNSUPPORTED_GEOMETRY_TYPE，并把中文文案当 data 传。
+
+===/<repository>/src/main/java/com/example/java_weather_system/infrastructure/filehandler/impl/===
+CsvFileHandler.java[IS8S]: F:CSV 处理器：只校验扩展名与表头（必需 observed_at 加别名规范化），不做行级解析。 | R:code:src/main/java/com/example/java_weather_system/common/util/CsvHeaderUtils.java, code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandler.java | A:supports, validateAndParse | S:行解析故意留给业务层流式处理以省内存，这里只读首个换行前的表头；未识别列只记日志不报错；region_id 允许缺省由 defaultRegionId 兜底；表头需去 BOM 并按逗号全量切分。
+GeoJsonFileHandler.java[ID8M]: F:GeoJSON 处理器：解析 FeatureCollection/Feature/裸几何，累计 bbox、校验经纬度范围并归一化为裸几何。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileMetadata.java, code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandler.java | A:validateAndParse, collectGeometry, buildNormalizedGeometry | S:ST_GeomFromGeoJSON 只接受裸几何，必须先在此提取 normalizedGeometry；Polygon 与 MultiPolygon 混布要先归一到 Multi 再判同族，否则会被误判为 GeometryCollection；.json 扩展名同样被本处理器接管。
+RasterFileHandler.java[ID6T]: F:GeoTIFF 处理器最简版：仅校验扩展名、最小体积与 TIFF magic number，不解析栅格元数据。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandler.java | A:supports, validateAndParse, isTiffHeader | S:故意不做 GDAL 预处理与 bbox/CRS 解析，栅格宽高与坐标系由 GeoServer 发布后反查回填；校验失败用 PARAM_ERROR 而非 80 段文件内容错误码。
+
+===/<repository>/src/main/java/com/example/java_weather_system/infrastructure/geoserver/===
+GeoServerClient.java[IN9L]: F:GeoServer REST 薄封装：探活、workspace 幂等创建、图层列举、CoverageStore 上传/查询/删除、WMS URL 与 title 更新。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/geoserver/GeoServerConfig.java, code:src/main/java/com/example/java_weather_system/infrastructure/geoserver/GeoServerInitializer.java, code:src/main/java/com/example/java_weather_system/infrastructure/geoserver/GeoServerException.java | A:ping, ensureWorkspace, uploadCoverageStore, getCoverageInfo, deleteCoverageStore, buildWmsUrl | S:重复创建 CoverageStore 时 GeoServer 返回 500，靠上层用 raster_{id} 保证唯一；listLayerNames 必须兼容空/单/多三种 JSON 形态；删除遇 404 视为成功；Coverage 的 name 不可改只能改 title；一切走 REST，禁止碰 data directory。
+GeoServerConfig.java[FC7T]: F:绑定 app.geoserver：基地址、管理员账号、固定 workspace=polaris、超时与启动自动初始化开关。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/geoserver/GeoServerClient.java, code:src/main/java/com/example/java_weather_system/infrastructure/geoserver/GeoServerInitializer.java | A:url, user, password, workspace, autoInit | S:password 默认值只是本地占位，生产必须外部注入；本地 8080、生产 8081 靠配置覆盖；auto-init=false 可在无 GeoServer 的本地环境跳过初始化。
+GeoServerException.java[CG4T]: F:GeoServer 调用异常，统一包装 RestClient 的 HTTP 失败，让上层不感知 HTTP 细节。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/geoserver/GeoServerClient.java | A:GeoServerException | S:-
+GeoServerInitializer.java[RN7T]: F:启动时初始化 GeoServer：先 ping 探活，不可达则跳过，再幂等创建 workspace 并打印图层列表。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/geoserver/GeoServerClient.java, code:src/main/java/com/example/java_weather_system/infrastructure/geoserver/GeoServerConfig.java | A:run | S:用 ApplicationRunner 而非 @PostConstruct，保证依赖就绪；内部全部 try/catch，GeoServer 不可达或初始化失败都不得阻断应用启动。
+
+===/<repository>/src/main/java/com/example/java_weather_system/infrastructure/qweather/DTO/===
+CityInfoDTO.java[CG3T]: F:和风天气城市搜索 DTO：名称、Location ID、经纬度与地区类型。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/qweather/QWeatherClient.java | A:CityInfoDTO | S:经纬度用 BigDecimal 而非 double。
+
+===/<repository>/src/main/java/com/example/java_weather_system/infrastructure/qweather/===
+QWeatherClient.java[IN8S]: F:和风天气 HTTP 客户端：城市搜索、每日预报与实时天气，用 Hutool 发请求并手工解析 JSON。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/qweather/QWeatherConfig.java, code:src/main/java/com/example/java_weather_system/infrastructure/qweather/DTO/CityInfoDTO.java | A:searchCity, getWeatherForecast, getCurrentWeather | S:请求头 X-QW-Api-Key 携带 Key，必须来自环境变量 QW；预报天数被夹在 1~10；解析异常大多再包成 RuntimeException 而非 BusinessException，外层捕获要看类型；城市搜索只判响应 code=200，不校验 HTTP 状态。
+QWeatherConfig.java[FC5T]: F:绑定 qweather 前缀：API Key、GeoAPI 主机与城市查询/预报/实时天气三个路径。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/qweather/QWeatherClient.java | A:key, geoHost, cityLookup, weatherForecast, weatherData | S:key 必须由环境变量 QW 注入，禁止写进 application.yaml 默认值。
+
+===/<repository>/src/main/java/com/example/java_weather_system/infrastructure/storage/===
+StorageConfig.java[FC5T]: F:绑定 app.storage：本地存储根目录（默认 ./data/uploads）与存储类型 local/minio/oss。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/storage/impl/StorageServiceImpl.java | A:rootDir, type | S:type 目前只停留在配置层，实现固定本地磁盘；切云需要另写 StorageService 实现。
+StorageService.java[CD7T]: F:存储抽象接口：store/load/delete/exists/getUrl，隔离本地磁盘与未来云存储。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/storage/impl/StorageServiceImpl.java, code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileUploadService.java | A:store, load, delete, exists, getUrl | S:业务层不得直接注入本接口，必须经 FileUploadService；delete 返回 boolean 不抛异常，失败清理要静默。
+StoredFile.java[CG4T]: F:存储结果 DTO：路径、原始名、字节数、MD5 哈希、扩展名与 MIME。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/storage/StorageService.java | A:StoredFile, path, hash | S:path 已把反斜杠统一成正斜杠再入库。
+
+===/<repository>/src/main/java/com/example/java_weather_system/infrastructure/storage/impl/===
+StorageServiceImpl.java[PD7S]: F:本地磁盘存储实现：UUID_原始名 命名、按子目录落盘、MD5 哈希与路径规范化。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/storage/StorageConfig.java, code:src/main/java/com/example/java_weather_system/infrastructure/storage/StorageService.java | A:store, sanitizeFileName, load, delete, getUrl | S:文件名做路径遍历清洗、baseName 截断 50 字符，但目录不按日期分片；load 失败抛 FILE_READ_ERROR，delete 失败只静默返回 false；同时混用 @Resource 与构造注入。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/DTO/alertRecords/command/===
+AlertRecordsQueryCommandDTO.java[CG5T]: F:预警记录查询入参：分页、区域/规则过滤、是否已解决与时间范围。 | R:- | A:pageNum, pageSize, regionId, isResolved, startTime, endTime | S:时间是 LocalDateTime 加 ISO DATE_TIME，与库中 TIMESTAMPTZ/OffsetDateTime 不一致，查询时需注意时区；pageSize 无上限校验。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/DTO/alertRecords/response/===
+AlertRecordsResponseDTO.java[CB4T]: F:预警记录出参：区域名、规则名、等级、触发值与解决状态。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/convert/AlertRecordsConvert.java | A:AlertRecordsResponseDTO | S:区域名/规则名是查表补齐；alertLevel 取自规则，规则删除后失真。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/DTO/alertRule/command/===
+AlertRuleCreateCommandDTO.java[CB6T]: F:创建预警规则入参：名称、数据类型、操作符、阈值、等级与启用开关。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/convert/AlertRuleConvert.java | A:ruleName, dataType, operator, threshold, alertLevel, isActive | S:dataType/operator/alertLevel 用正则约束枚举，与库中 CHECK 重复但保证 400 文案；isActive 默认 true；阈值必须大于 0。
+AlertRuleQueryCommandDTO.java[CB4T]: F:预警规则分页查询入参：页码、关键字、数据类型、等级与启用状态。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/AlertRuleService.java | A:pageNum, pageSize, keyword, dataType, alertLevel, isActive | S:pageSize 无上限校验，直接进 LIMIT；keyword 只模糊匹配 rule_name。
+AlertRuleUpdateCommandDTO.java[CB5T]: F:更新预警规则入参：所有字段可选，仅非空才覆盖。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/impl/AlertRuleServiceImpl.java | A:ruleName, dataType, operator, threshold, alertLevel, isActive | S:没有 @NotBlank，字段为空表示“不修改”而非“置空”；因此无法用此接口把 description 清空。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/DTO/alertRule/response/===
+AlertRuleResponseDTO.java[CB4T]: F:预警规则出参：规则名、数据类型、操作符、阈值、等级与启用状态。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/convert/AlertRuleConvert.java | A:AlertRuleResponseDTO | S:createdAt 为 OffsetDateTime，前端需自行转本地时区。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/controller/===
+AlertRecordsController.java[EB5T]: F:预警记录查询接口：GET /alert-records/page 分页查询。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/AlertRecordsService.java, code:src/main/java/com/example/java_weather_system/config/WebConfig.java | A:getPage | S:对外路径实为 /api/v1/alert-records/page；手动触发检测的接口已被注释，只能靠 WeatherDataTask 链式触发；分页入参无上限校验。
+AlertRuleController.java[EB6T]: F:预警规则管理接口：增删改查、分页与启停切换，全部要求 admin。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/AlertRuleService.java, code:src/main/java/com/example/java_weather_system/config/SecurityConfig.java | A:createAlertRule, queryAlertRules, getAlertRule, updateAlertRule, deleteAlertRule, toggleAlertRule | S:类上用 hasRole('admin')，过滤器已加 ROLE_ 前缀，写成 ROLE_admin 会永远 403；@PathVariable 无 :\\d+ 约束。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/convert/===
+AlertRecordsConvert.java[CB4T]: F:预警记录静态转换：把记录与区域、规则三个实体拼成一条出参。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/impl/AlertRecordsServiceImpl.java | A:ToResponseDTO | S:直接取 region.getName()/rule.getRuleName()，入参 null 即 NPE，调用方必须先补齐关联实体。
+AlertRuleConvert.java[CB5T]: F:预警规则 DTO 与实体双向静态转换：创建入参转实体、实体转出参。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/impl/AlertRuleServiceImpl.java, code:src/main/java/com/example/java_weather_system/modules/alert/DTO/alertRule/command/AlertRuleCreateCommandDTO.java | A:ToEntity, ToResponseDTO | S:ToEntity 手写 createdAt=now()，与实体上的 @TableField(fill=INSERT) 重复，实际以 MyMetaObjectHandler 为准。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/entity/===
+AlertRecords.java[PB6T]: F:alert_records 实体：区域、关联气象数据、命中规则、触发值与解决标记。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/mapper/AlertRecordsMapper.java | A:AlertRecords | S:无 is_deleted，预警记录按业务需要物理删除；createdAt 声明 fill=INSERT，但 handler 用 LocalDateTime 填充 OffsetDateTime 字段，类型不一致。
+AlertRule.java[PB6T]: F:alert_rules 实体：规则名、数据类型、操作符、阈值、中文预警等级与启用状态。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/mapper/AlertRuleMapper.java | A:AlertRule | S:alert_level 是中文枚举（红色/橙色/黄色），operator 只能是 > < >= <= =，DB CHECK 与 DTO 正则两处重复；无软删字段。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/mapper/===
+AlertRecordsMapper.java[PB5T]: F:alert_records 的 MyBatis-Plus Mapper，只继承 BaseMapper，无自定义 SQL。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/entity/AlertRecords.java | A:AlertRecordsMapper | S:无自定义方法，查询条件全部由 LambdaQueryWrapper 在 Service 拼装；@MapperScan 已覆盖本包，无需 XML。
+AlertRuleMapper.java[PB5T]: F:alert_rules 的 MyBatis-Plus Mapper，只继承 BaseMapper，无自定义 SQL。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/entity/AlertRule.java | A:AlertRuleMapper | S:无 XML、无自定义 SQL，条件全在 Service 用 Wrapper 构建。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/service/===
+AlertRecordsService.java[AB5T]: F:预警记录服务接口：保存记录与分页查询。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/impl/AlertRecordsServiceImpl.java | A:save, queryPage | S:save 直接 insert 不去重，同规则同区域每小时都可能重复插入；手动 trigger 方法已注释。
+AlertRuleService.java[AB6T]: F:预警规则服务接口：CRUD、启停切换与“所有启用规则”查询。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/impl/AlertRuleServiceImpl.java, code:src/main/java/com/example/java_weather_system/modules/alert/controller/AlertRuleController.java | A:createAlertRule, queryRules, updateRule, deleteRule, toggleRule, listActiveRules | S:继承 IService，外部可直接调 save/removeById 绕过业务校验；deleteRule 是物理删除。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/service/impl/===
+AlertRecordsServiceImpl.java[AB6T]: F:预警记录服务实现：条件分页查询，再批量补齐区域名与规则名后转出参。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/convert/AlertRecordsConvert.java, code:src/main/java/com/example/java_weather_system/modules/alert/service/AlertRuleService.java | A:save, queryPage | S:先收集 ID 再 listByIds 避免 N+1；空集合直接用 Map.of()，否则 IN () 语法错；结果为空不抛异常，与规则查询行为不一致。
+AlertRuleServiceImpl.java[AB7S]: F:预警规则服务实现：唯一性校验、分页与详情、部分字段更新、物理删除与启停切换。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/convert/AlertRuleConvert.java, code:src/main/java/com/example/java_weather_system/modules/alert/service/AlertRuleService.java | A:createAlertRule, queryRules, updateRule, deleteRule, toggleRule, listActiveRules | S:唯一性按 (data_type,operator,threshold) 判重且不区分名称；分页无结果抛 404 而非空页；更新逐字段判空，无法清空 description；未加 @Transactional。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/task/===
+AlertRecordsTask.java[AW8S]: F:预警检测任务：遍历启用规则乘全部区域，取各区域最新气象值比较后落预警记录。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/service/AlertRuleService.java, code:src/main/java/com/example/java_weather_system/modules/alert/service/AlertRecordsService.java, code:src/main/java/com/example/java_weather_system/modules/weather/service/WeatherDataService.java | A:detectAlert | S:没有 @Scheduled，只由 WeatherDataTask 拉取成功后调用；无去重，同一指标每小时重复插入；规则乘区域双层循环且每格查一次最新数据；extractValueByDataType 对 null 字段直接 NPE。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/auth/DTO/command/===
+AuthLoginCommandDTO.java[CI4T]: F:登录入参：用户名 2~20 位、密码 6~20 位。 | R:code:src/main/java/com/example/java_weather_system/modules/auth/service/impl/AuthServiceImpl.java | A:username, password | S:登录与注册的用户名长度下限不一致（2 对 3），规则分散在两个 DTO。
+AuthRegisterCommandDTO.java[CI5T]: F:注册入参：用户名、密码、邮箱、手机号与性别。 | R:code:src/main/java/com/example/java_weather_system/modules/auth/service/impl/AuthServiceImpl.java | A:username, password, email, phone, gender | S:email/phone/gender 无 @NotBlank；AuthServiceImpl 却拿 email/phone 做唯一性查询，null 会参与 eq；用户名只允许字母数字下划线。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/auth/DTO/response/===
+AuthLoginResponseDTO.java[CI5T]: F:登录出参：token、角色与内嵌用户详情，手机号与邮箱在 getter 里脱敏。 | R:code:src/main/java/com/example/java_weather_system/config/WebConfig.java, code:src/main/java/com/example/java_weather_system/modules/auth/service/impl/AuthServiceImpl.java | A:token, roleType, UserDetailResponseDTO | S:脱敏写在内部类 getter 里，任何序列化此对象的地方都拿到脱敏值；注册与 /auth/user 复用此类，拿不到原始联系方式。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/auth/controller/===
+AuthController.java[EI6T]: F:认证接口：登录、注册与当前用户信息。 | R:code:src/main/java/com/example/java_weather_system/modules/auth/service/AuthService.java, code:src/main/java/com/example/java_weather_system/config/SecurityConfig.java | A:login, register, getUserInfo | S:getUserInfo 返回裸 DTO 而非 Result<T>，与全项目响应结构不一致；方法内 result 未使用，实际多调一次 service；对外路径由 WebConfig 加 /api/v1。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/auth/service/===
+AuthService.java[AI4T]: F:认证服务接口：登录、注册与按用户 ID 查详情。 | R:code:src/main/java/com/example/java_weather_system/modules/auth/service/impl/AuthServiceImpl.java | A:login, register, getUserInfo | S:没有退出登录与刷新 token；register 返回用户详情而不是 token。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/auth/service/impl/===
+AuthServiceImpl.java[AI7S]: F:认证服务实现：登录校验（BCrypt 加状态）、注册唯一性与用户详情查询。 | R:code:src/main/java/com/example/java_weather_system/modules/auth/service/AuthService.java, code:src/main/java/com/example/java_weather_system/modules/user/convert/UserConvert.java, code:src/main/java/com/example/java_weather_system/security/JwtTokenUtil.java | A:login, register, getUserInfo | S:登录按 username+未删查后判状态；register 对 email/phone 做 eq 而未判空；密码比对前 trim 会改变语义；BCrypt 在 Service 内 new；未加 @Transactional。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/DTO/command/===
+AdminBoundaryContainsQueryDTO.java[CB5T]: F:点包含查询入参：必填经纬度（带范围校验）与可选行政层级。 | R:- | A:lon, lat, level | S:只校验经纬度范围，不校验 level 取值；查询用 ST_Intersects 而非 ST_Contains，边界线上的点也会命中。
+AdminBoundaryQueryCommandDTO.java[CB5T]: F:边界分页查询入参：页码、每页 1~100、区域、层级与名称关键字。 | R:- | A:pageNum, pageSize, regionId, level, keyword | S:pageSize 上限 100 只在这里校验；level 未做枚举约束。
+AdminBoundarySpatialQueryDTO.java[CB6T]: F:矩形框选入参：四个边界经纬度加 1~200 的分页。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/mapper/AdminBoundaryMapper.java | A:minLon, minLat, maxLon, maxLat, pageNum, pageSize | S:不校验 minLon<maxLon、minLat<maxLat，传反只得到空结果而非 400；跨 180 度经线不支持。
+AdminBoundaryUploadCommandDTO.java[CB5T]: F:边界上传入参：区域 ID、名称、层级与冲突处理模式。 | R:code:src/main/java/com/example/java_weather_system/common/enums/UploadMode.java | A:regionId, name, level, mode | S:mode 默认 REJECT，枚举取自 common/enums/UploadMode；level 只做非空校验，取值合法性在 Service 判断。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/DTO/response/===
+AdminBoundaryAreaResponseDTO.java[CB5T]: F:边界面积出参：面积（平方米）、几何是否有效与中文失效原因。 | R:- | A:id, name, areaM2, geometryValid, validityMessage | S:areaM2 用 double 承载球面 ST_Area(geom::geography)，与坐标落库用 BigDecimal 的约定不同；几何无效时面积仍返回。
+AdminBoundaryDetailResponseDTO.java[CB6T]: F:边界详情出参：区域、层级、文件路径、bbox、要素数与完整 GeoJSON 原文。 | R:- | A:id, regionId, bbox, featureCount, geojson | S:geojson 是原始 FeatureCollection（保留 properties），不是入库的裸几何，不能直接喂 ST_GeomFromGeoJSON；bbox 用 double[]。
+AdminBoundaryDownloadDTO.java[CB4T]: F:边界下载载体：字节内容、文件名与大小，由 Controller 组装 ResponseEntity。 | R:- | A:content, filename, size | S:filename 未编码，Controller 需按 RFC 5987 生成 filename*；content 全量进内存。
+AdminBoundaryResponseDTO.java[CB4T]: F:行政边界元数据出参：id、区域 id/名、名称、层级、文件路径与哈希、bbox 四列、要素数与创建时间。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/convert/AdminBoundaryConvert.java | A:id, regionId, regionName, bbox, featureCount | S:bbox 由四个 DECIMAL 拼 double[]，任一为空整体返回 null。
+AdminBoundaryValidityResponseDTO.java[CB3T]: F:几何有效性校验出参：valid、PostGIS 原始原因、中文提示、几何类型、要素数与 bbox。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/service/AdminBoundaryService.java | A:valid, reason, message, geometryType, bbox | S:message 由 GeometryValidityReason 翻译，前端只展示中文。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/controller/===
+AdminBoundaryController.java[EB7S]: F:行政边界接口：上传、列表、详情、下载、删除、框选、点查询、面积与有效性校验。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/service/AdminBoundaryService.java | A:upload, list, detail, download, searchByBbox, calculateArea | S:上传与删除限 admin；下载用 RFC 5987 中文文件名并设 Content-Length；路径变量带 \d+ 正则。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/convert/===
+AdminBoundaryConvert.java[CB4T]: F:边界实体到出参的静态转换工具，负责 bbox 四列合并与字段搬运。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/DTO/response/AdminBoundaryResponseDTO.java | A:toResponseDTO, toBbox | S:私有构造禁止实例化；bbox 任一列为 null 时返回 null。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/entity/===
+AdminBoundary.java[PB6T]: F:admin_boundaries 实体：区域、名称、GeoJSON 路径、层级、bbox 四列、file_hash 与要素数。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/mapper/AdminBoundaryMapper.java | A:AdminBoundary, bboxMinLon, fileHash | S:无 is_deleted，删除为物理删除；geom 不映射字段，写入走 Mapper 的 ST_GeomFromGeoJSON。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/enumClass/===
+GeometryValidityReason.java[DB6T]: F:把 PostGIS ST_IsValidReason 前缀映射为中文提示的枚举，无法识别时归入 UNKNOWN。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/service/impl/AdminBoundaryServiceImpl.java | A:fromReason, VALID, UNKNOWN | S:RING_SELF_INTERSECTION 必须排在 SELF_INTERSECTION 之前，否则被短前缀吞掉。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/mapper/===
+AdminBoundaryMapper.java[PB8S]: F:admin_boundaries 空间 SQL：写 geom、bbox 粗筛加 GIST 细筛框选、点相交、面积与有效性校验。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/entity/AdminBoundary.java | A:updateGeom, searchByBbox, findByPoint, calculateAreaWithValidity, validateGeometry, getGeometryType | S:结果 Map key 被 PostgreSQL 转小写（aream2/geomtype）；面积必须 geom::geography；点包含用 ST_Intersects 而非 ST_Contains。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/service/===
+AdminBoundaryService.java[AB7S]: F:行政边界服务契约：上传、列表、详情、下载、硬删除、框选、点查询、面积与有效性校验。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/service/impl/AdminBoundaryServiceImpl.java | A:upload, listBoundaries, getBoundaryDetail, deleteBoundary, searchByBbox, calculateArea | S:框选需校验 min<max；只诊断几何不修复；边界只接受 Polygon/MultiPolygon。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/boundary/service/impl/===
+AdminBoundaryServiceImpl.java[AB8L]: F:边界实现：落盘后按 file_hash 判重，走 REJECT/REPLACE 分支写 bbox 与 geom，并登记图层；删除为物理删加图层软删。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileUploadService.java, code:src/main/java/com/example/java_weather_system/modules/layer/service/LayerMetadataService.java, code:src/main/java/com/example/java_weather_system/modules/boundary/mapper/AdminBoundaryMapper.java | A:uploadBoundaries, doInsert, doReplace, deleteBoundary, searchByBbox, calculateArea | S:删除边界与替换旧文件都在事务提交后的 afterCommit 删盘，回滚时文件不丢；file_hash 相同且非替换模式直接拒绝；listByIds 必须先判空。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/layer/DTO/command/===
+LayerMetadataQueryCommandDTO.java[CB4T]: F:图层目录查询入参：category 与 onlyVisible 两个可选过滤条件。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/controller/LayerController.java | A:category, onlyVisible | S:onlyVisible 默认 false；category 为空返回全部图层。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/layer/DTO/response/===
+LayerMetadataResponseDTO.java[CB5T]: F:图层目录出参：键、展示名、类型与来源、WMS/GeoJSON/瓦片地址、bbox、缩放、透明度与样式。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/convert/LayerMetadataConvert.java | A:layerKey, layerType, sourceType, wmsUrl, geojsonUrl, styleConfig | S:前端按 sourceType 分发到 VectorSource/TileWMS/XYZ；bbox 或样式为空时为 null。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/layer/controller/===
+LayerController.java[EB7T]: F:统一图层目录唯一入口 GET /layers，按分类与可见性返回前端可加载图层。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/service/LayerMetadataService.java | A:listLayers | S:只读无写接口；新图层必须先登记 layer_metadata，否则前端看不到。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/layer/convert/===
+LayerMetadataConvert.java[CB4T]: F:图层实体到出参的静态转换，处理 bbox 合并与 opacity 的 null 安全。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/entity/LayerMetadata.java | A:toResponseDTO, toDouble, toBbox | S:私有构造禁止实例化；toDouble 对 null 返回 null。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/layer/entity/===
+LayerMetadata.java[PB7T]: F:layer_metadata 实体：图层键、展示名、类型与来源、三种地址、bbox、显示配置、JSONB 样式与软删字段。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/mapper/LayerMetadataMapper.java | A:layerKey, styleConfig, displayOrder | S:必须 autoResultMap=true 加 JacksonTypeHandler，否则 styleConfig 查出来是 null；软删手动 is_deleted，禁用 @TableLogic。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/layer/mapper/===
+LayerMetadataMapper.java[PB4T]: F:layer_metadata 的 MyBatis-Plus Mapper，仅继承 BaseMapper，无自定义 SQL。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/entity/LayerMetadata.java | A:LayerMetadataMapper | S:软删由 Service 组装 update 完成，不在 Mapper 写。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/layer/service/===
+LayerMetadataService.java[AB7T]: F:图层目录服务契约：列表、边界图层登记与更新、按 layerKey 软删、栅格图层登记。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/service/impl/LayerMetadataServiceImpl.java | A:listLayers, registerBoundaryLayer, upsertBoundaryLayer, deleteByLayerKey, registerRasterLayer | S:layerKey 规则 polaris:boundary_{id} 与 polaris:raster_{id}；下线只软删不物理删。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/layer/service/impl/===
+LayerMetadataServiceImpl.java[AB8S]: F:图层目录实现：按分类与可见性查询排序，登记边界与栅格图层，按 layerKey 软删。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/mapper/LayerMetadataMapper.java, code:src/main/java/com/example/java_weather_system/modules/layer/convert/LayerMetadataConvert.java | A:listLayers, registerBoundaryLayer, upsertBoundaryLayer, deleteByLayerKey, registerRasterLayer | S:display_order 底图 0~2 < 栅格 10 < 边界 100 < 站点 150；栅格默认 opacity 0.7 且不可见；layer_key 唯一约束未排除软删行是技术债 #5。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/raster/DTO/command/===
+RasterUploadCommandDTO.java[CB4T]: F:栅格上传入参：regionId、名称与数据类型（DEM、温度格点、降水格点）。 | R:code:src/main/java/com/example/java_weather_system/modules/raster/controller/RasterController.java | A:regionId, name, dataType | S:dataType 受 DB 约束限制为 dem/temperature_grid/precipitation_grid。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/raster/DTO/response/===
+RasterDataResponseDTO.java[CB5T]: F:栅格详情出参：区域名、类型、分辨率、GeoServer 图层与 WMS、宽高波段 CRS、bbox、状态与错误信息。 | R:code:src/main/java/com/example/java_weather_system/modules/raster/convert/RasterConvert.java | A:id, dataType, wmsUrl, bbox, status | S:regionName 由 Service 补齐；bbox 任一列为空整体返回 null。
+RasterUploadResponseDTO.java[CB4T]: F:栅格上传结果出参：id、名称、类型、图层名、WMS 地址、状态与 bbox 四角。 | R:code:src/main/java/com/example/java_weather_system/modules/raster/convert/RasterConvert.java | A:id, layerName, wmsUrl, status, bbox | S:bbox 用四个独立 Double；未发布时可能为 null。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/raster/controller/===
+RasterController.java[EB7T]: F:栅格接口：上传、详情、列表与删除，根路径 /raster，上传与删除限 admin。 | R:code:src/main/java/com/example/java_weather_system/modules/raster/service/RasterUploadService.java | A:upload, getById, list, delete | S:上传同步执行可耗时数十秒；路径变量用 /{id:\d+} 防冲突；上传用 @ModelAttribute 接收 multipart 字段。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/raster/convert/===
+RasterConvert.java[CB4T]: F:栅格实体到上传结果与详情出参的静态转换，含 bbox 拼装与 BigDecimal null 安全。 | R:code:src/main/java/com/example/java_weather_system/modules/raster/entity/RasterData.java | A:toUploadResult, toResponseDTO, toBbox | S:私有构造禁止实例化；任一 bbox 列为空返回 null。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/raster/entity/===
+RasterData.java[PB8T]: F:raster_data 实体：区域、类型、文件路径与哈希、GeoServer 图层与 WMS、栅格元数据、状态机与软删。 | R:code:src/main/java/com/example/java_weather_system/modules/raster/mapper/RasterDataMapper.java | A:status, layerName, wmsUrl, isDeleted | S:PENDING→PROCESSING→PUBLISHED/FAILED；仅 PUBLISHED 登记图层；手动软删，禁用 @TableLogic。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/raster/mapper/===
+RasterDataMapper.java[PB6T]: F:raster_data Mapper：状态回写（含 updated_at 与 error_message）与按 id 软删。 | R:code:src/main/java/com/example/java_weather_system/modules/raster/entity/RasterData.java | A:updateStatus, softDeleteById | S:手写 SQL 必须同步 updated_at；软删条件带 is_deleted=false 保证幂等。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/raster/service/===
+RasterUploadService.java[AB6T]: F:栅格服务契约：上传并发布、详情、列表与删除（DB、GeoServer、磁盘）。 | R:code:src/main/java/com/example/java_weather_system/modules/raster/service/impl/RasterUploadServiceImpl.java | A:upload, getById, list, delete | S:上传同步长耗时，未来改异步；删除需清理三处资源。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/raster/service/impl/===
+RasterUploadServiceImpl.java[AB8M]: F:栅格实现：落盘后 PENDING→PROCESSING→GeoServer 上传并回填元数据→PUBLISHED→登记图层；删除在 afterCommit 清理外部资源。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileUploadService.java, code:src/main/java/com/example/java_weather_system/modules/layer/service/LayerMetadataService.java, code:src/main/java/com/example/java_weather_system/modules/raster/mapper/RasterDataMapper.java | A:upload, fillMetadata, getById, list, delete | S:同区域同类型仅一条 PUBLISHED，否则拒绝；getById 用 withMessageAndStatus 抛 RASTER_NOT_FOUND，文案不再被当 data；文件与 GeoServer 调用在事务外，失败 safeDelete。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/DTO/command/===
+RegionCreateCommandDTO.java[CB3T]: F:创建地区入参，仅 name 必填。 | R:code:src/main/java/com/example/java_weather_system/modules/region/controller/RegionController.java | A:name | S:name 非空校验，创建时以搜索首条入库。
+RegionQueryCommandDTO.java[CB4T]: F:地区分页查询入参：页码、每页 1~100、关键字、用地类型与排序字段/方向。 | R:code:src/main/java/com/example/java_weather_system/modules/region/service/impl/RegionServiceImpl.java | A:pageNum, pageSize, keyword, landType, sortField, sortOrder | S:sortField 经 toUnderlineCase 后直接进 ORDER BY，需白名单校验。
+RegionSearchCommandDTO.java[CB3T]: F:地区搜索入参，name 必填，并支持从创建入参构造。 | R:code:src/main/java/com/example/java_weather_system/modules/region/controller/RegionController.java | A:name | S:必须保留无参构造，否则 Jackson 反序列化失败。
+RegionUpdateCommandDTO.java[CB3T]: F:更新地区入参：code 必填，名称/类型/经纬度/海拔/用地类型可选且为字符串。 | R:code:src/main/java/com/example/java_weather_system/modules/region/service/impl/RegionServiceImpl.java | A:code, name, regionType, lat, lon | S:经纬度与海拔由 Service 转 BigDecimal。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/DTO/response/===
+RegionCommonResponseDTO.java[CB4T]: F:地区通用出参：regionId、名称、code、类型、经纬度、海拔、用地类型、创建者与创建时间。 | R:code:src/main/java/com/example/java_weather_system/modules/region/convert/RegionConvert.java | A:regionId, code, lat, lon, createAt | S:regionId/createAt 与实体 id/createdAt 命名不一致，前端按此契约。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/controller/===
+RegionController.java[EB7T]: F:地区接口：搜索、创建、详情、分页列表、更新与软删，写操作标 admin。 | R:code:src/main/java/com/example/java_weather_system/modules/region/service/RegionService.java | A:searchRegion, createRegion, getRegion, getRegionList, updateRegion, deleteRegion | S:写接口用 hasRole('admin')，过滤器已加 ROLE_ 前缀，写成 ROLE_admin 会永远 403；/get 复用创建 DTO。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/convert/===
+RegionConvert.java[CB4T]: F:和风城市 DTO 与地区实体的静态互转，含出参字段重命名。 | R:code:src/main/java/com/example/java_weather_system/modules/region/entity/Region.java | A:cityToEntity, EntityToResponse | S:创建时 regionType 固定 administrative、elevation 置 null。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/entity/===
+Region.java[PB6T]: F:regions 实体：名称、code、类型、经纬度、海拔、用地类型、创建者、软删标记与时间。 | R:code:src/main/java/com/example/java_weather_system/modules/region/mapper/RegionMapper.java | A:Region, regionType, Deleted | S:经纬度用 BigDecimal；is_deleted 手动软删；createdAt 依赖 fill=INSERT 才自动填充。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/enumClass/===
+RegionLandType.java[DB5T]: F:用地类型枚举：urban/rural/forest/water/desert/mountain/unknown，附中文描述与校验。 | R:code:src/main/java/com/example/java_weather_system/modules/region/service/impl/RegionServiceImpl.java | A:fromCode, isValid, UNKNOWN | S:fromCode 忽略大小写，未匹配返回 null；校验失败抛 LAND_TYPE_INVALID。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/mapper/===
+RegionMapper.java[PB3T]: F:regions 的 MyBatis-Plus Mapper，仅继承 BaseMapper。 | R:code:src/main/java/com/example/java_weather_system/modules/region/entity/Region.java | A:RegionMapper | S:无自定义 SQL，软删条件由 Service 显式拼。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/service/===
+RegionService.java[AB6T]: F:地区服务契约：城市搜索、创建、详情、分页、更新、软删，以及 list 与按 id 查询。 | R:code:src/main/java/com/example/java_weather_system/modules/region/service/impl/RegionServiceImpl.java | A:searchRegion, createRegion, getRegionList, updateRegion, deleteRegion, getRegionById | S:extends IService<Region>，其他模块可直接 listByIds 批量补名。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/region/service/impl/===
+RegionServiceImpl.java[AB8S]: F:地区实现：调用和风搜索并按优先级排序，创建时判重，列表分页与过滤排序，更新仅非空覆盖，软删自置标记。 | R:code:src/main/java/com/example/java_weather_system/modules/region/mapper/RegionMapper.java, code:src/main/java/com/example/java_weather_system/infrastructure/qweather/QWeatherClient.java, code:src/main/java/com/example/java_weather_system/modules/region/convert/RegionConvert.java | A:searchRegion, createRegion, getRegionList, updateRegion, deleteRegion | S:创建取搜索结果首条并按 code 判重；列表为空抛 REGION_LIST_EMPTY；软删置 deleted=true 与 deletedAt，不用 @TableLogic。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/station/DTO/command/===
+StationCreateCommandDTO.java[CB4T]: F:采集点创建入参：名称、编码、区域、经纬度（±180/±90 校验）、供应商与启用标记。 | R:code:src/main/java/com/example/java_weather_system/modules/station/controller/StationController.java | A:name, regionId, longitude, latitude, isActive | S:经纬度用 Double 且带范围校验；isActive 默认 true。
+StationQueryCommandDTO.java[CB3T]: F:采集点列表过滤入参：区域、启用状态与名称关键字。 | R:code:src/main/java/com/example/java_weather_system/modules/station/controller/StationController.java | A:regionId, isActive, keyword | S:全部可选，空对象返回全部。
+StationUpdateCommandDTO.java[CB4T]: F:采集点更新入参：名称与区域必填，编码、供应商、LocationID、启用状态可选。 | R:code:src/main/java/com/example/java_weather_system/modules/station/service/impl/StationServiceImpl.java | A:name, regionId, stationCode, isActive | S:更新不修改位置，改经纬度需另调 updateLocation。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/station/DTO/response/===
+StationResponseDTO.java[CB4T]: F:采集点出参：id、名称、编码、区域 id 与名称、经纬度、供应商、启用与创建时间。 | R:code:src/main/java/com/example/java_weather_system/modules/station/convert/StationConvert.java | A:id, regionId, regionName, longitude, latitude | S:regionName 为 Service 补出的非表字段。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/station/controller/===
+StationController.java[EB7T]: F:采集点接口：增删改查与 GeoJSON 导出，写操作限 admin。 | R:code:src/main/java/com/example/java_weather_system/modules/station/service/StationService.java | A:create, update, getById, list, delete, exportGeoJson | S:导出返回 application/geo+json 字符串；路径变量带 \d+ 正则避免吃掉 /geojson。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/station/convert/===
+StationConvert.java[CB4T]: F:采集点实体到出参的静态转换，null 入参返回 null。 | R:code:src/main/java/com/example/java_weather_system/modules/station/DTO/response/StationResponseDTO.java | A:toResponseDTO | S:不补 regionName，由 Service 批量填充。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/station/entity/===
+Station.java[PB6T]: F:stations 实体：名称、编码、区域、供应商、LocationID、启用、JSONB metadata 与软删时间。 | R:code:src/main/java/com/example/java_weather_system/modules/station/mapper/StationMapper.java | A:Station, metadata, isActive | S:location 是 PostGIS 点不映射，经纬度用 exist=false 逻辑字段；必须 autoResultMap=true 配 JacksonTypeHandler。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/station/mapper/===
+StationMapper.java[PB8S]: F:stations 空间 SQL：含点插入、按 id/列表查询拆经纬度、更新、改位置、软删、编码判重与 GeoJSON 导出。 | R:code:src/main/java/com/example/java_weather_system/modules/station/entity/Station.java | A:insertWithLocation, selectByIdWithLocation, listWithLocation, updateStation, updateLocation, softDeleteById | S:经纬度用 ST_X/ST_Y 拆、写入用 ST_Point+SRID 4326；列表固定 created_at DESC；导出由 SQL 直接生成 FeatureCollection。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/station/service/===
+StationService.java[AB6T]: F:采集点服务契约：创建、更新、按 id 查、列表、软删与 GeoJSON 导出。 | R:code:src/main/java/com/example/java_weather_system/modules/station/service/impl/StationServiceImpl.java | A:create, update, getById, list, delete, exportGeoJson | S:create/update/delete 事务；list 不分页。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/station/service/impl/===
+StationServiceImpl.java[AB8S]: F:采集点实现：校验区域与编码唯一后插入 PostGIS 点并回填 regionName，列表批量补区域名，软删与 GeoJSON 导出。 | R:code:src/main/java/com/example/java_weather_system/modules/station/mapper/StationMapper.java, code:src/main/java/com/example/java_weather_system/modules/region/service/RegionService.java, code:src/main/java/com/example/java_weather_system/modules/station/convert/StationConvert.java | A:create, update, getById, list, delete, exportGeoJson | S:编码重复抛 PARAM_ERROR 且第二参是文案；list 先收集 regionIds 再 listByIds 避免 N+1；删除不存在只记日志不报错。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/stats/DTO/command/===
+WeatherTrendQueryCommandDTO.java[CB4T]: F:趋势查询入参：区域、指标、HOUR/DAY/WEEK/MONTH 粒度与时间范围。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/service/StatsService.java | A:regionId, metric, statType, from, to | S:metric/statType 用 @Pattern 白名单，需与 Service 的 ${} 白名单一致。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/stats/DTO/response/===
+AlertSummaryDTO.java[CB5T]: F:预警统计出参：总数、未解决数、按等级分布与 Top N 区域计数。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/mapper/StatsMapper.java | A:total, unresolved, byLevel, topRegions | S:byLevel 的 key 为中文等级（红色/橙色/黄色）。
+DashboardOverviewDTO.java[CB6T]: F:首页看板汇总：当前天气快照、24 小时趋势、预警统计、区域覆盖与采集点统计。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/service/StatsService.java | A:current, trend24h, alerts, regions, stations | S:嵌套 WeatherSnapshot/StationSummary 为内部静态类。
+RegionCoverageDTO.java[CB4T]: F:区域覆盖出参：区域总数与有边界/有天气/有栅格的数量及三项覆盖率。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/mapper/StatsMapper.java | A:totalRegions, withBoundary, withWeather, withRaster | S:覆盖率取值 0~1，非百分比。
+WeatherTrendDTO.java[CB4T]: F:趋势出参：指标、单位、粒度、区域名与时间桶点位列表。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/service/StatsService.java | A:metric, unit, statType, points | S:每个点含 bucket/avg/max/min/count，bucket 按粒度对齐。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/stats/controller/===
+DashboardController.java[EB7T]: F:首页看板接口 GET /dashboard/overview，聚合天气、预警、区域与采集点统计。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/service/StatsService.java | A:getOverview | S:依赖 isAuthenticated，演示前需已登录。
+StatsController.java[EB7T]: F:统计接口：天气趋势与预警汇总两个只读端点，挂在 /stats 下。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/service/StatsService.java | A:getTrend, getAlertSummary | S:趋势查询参数受 DTO 白名单约束，不接受任意指标。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/stats/mapper/===
+StatsMapper.java[PB8S]: F:统计 SQL：天气趋势按粒度分桶、预警汇总与区域覆盖计数。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/service/impl/StatsServiceImpl.java | A:selectWeatherTrend, selectAlertSummary, selectRegionCoverage | S:DATE_TRUNC 粒度经 Service 白名单后才用 ${} 拼接；值参数用 #{}；Map key 全小写。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/stats/service/===
+StatsService.java[AB6T]: F:统计服务契约：看板总览、天气趋势与预警汇总。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/service/impl/StatsServiceImpl.java | A:getOverview, getTrend, getAlertSummary | S:无写操作，全部只读。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/stats/service/impl/===
+StatsServiceImpl.java[AB8M]: F:统计实现：汇总看板数据、按粒度分桶趋势与预警汇总，并对 SQL 动态参数做白名单。 | R:code:src/main/java/com/example/java_weather_system/modules/stats/mapper/StatsMapper.java, code:src/main/java/com/example/java_weather_system/modules/region/service/RegionService.java | A:getOverview, getTrend, getAlertSummary | S:粒度白名单 HOUR/DAY/WEEK/MONTH，非法值抛 PARAM_ERROR；覆盖率用已发布栅格计数。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/DTO/command/===
+PasswordUpdateCommandDTO.java[CB3T]: F:改密入参：旧密码与新密码均非空且至少 6 位。 | R:code:src/main/java/com/example/java_weather_system/modules/user/service/UserService.java | A:oldPassword, newPassword | S:密码比较用 BCrypt matches，不比对明文。
+StatusUpdateCommandDTO.java[CB3T]: F:用户状态修改入参，status 仅允许 ACTIVE 或 LOCKED。 | R:code:src/main/java/com/example/java_weather_system/modules/user/service/UserService.java | A:status | S:不允许经此接口置 DELETED，删除走软删接口。
+UserQueryCommandDTO.java[CB4T]: F:用户分页查询入参：页码、每页 1~100、关键字、状态、角色与排序。 | R:code:src/main/java/com/example/java_weather_system/modules/user/service/impl/UserServiceImpl.java | A:pageNum, pageSize, keyword, status, role, sortField | S:sortField 转下划线后直接进 ORDER BY，需白名单。
+UserUpdateCommandDTO.java[CB3T]: F:用户自助更新入参：手机号、邮箱、性别与扩展 JSON。 | R:code:src/main/java/com/example/java_weather_system/modules/user/service/impl/UserServiceImpl.java | A:phoneNumber, email, gender, profileJson | S:email 用 @Email 校验；仅本人可改。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/DTO/response/===
+UserCommonResponseDTO.java[CB4T]: F:用户列表出参：id、uuid、用户名、脱敏手机与邮箱、角色、状态、创建与登录时间。 | R:code:src/main/java/com/example/java_weather_system/modules/user/convert/UserConvert.java | A:id, username, role, status, mfaEnabled | S:手机与邮箱在 getter 里用 Hutool 脱敏，禁止直接返回明文。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/controller/===
+UserController.java[EB7T]: F:用户接口：分页列表、本人改资料与改密、管理员改状态与软删。 | R:code:src/main/java/com/example/java_weather_system/modules/user/service/UserService.java | A:getUserList, updateUser, updatePassword, updateStatus, softDeleteUser | S:自助接口校验 currentUserId 等于路径 id；管理员接口用 hasRole('admin')，写成 ROLE_admin 会永远 403。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/convert/===
+UserConvert.java[CI6S]: F:用户实体与注册、登录、列表 DTO 的静态转换，并附手机与邮箱脱敏工具。 | R:code:src/main/java/com/example/java_weather_system/modules/user/entity/User.java | A:entityToDetailResponse, registerCommandToEntity, entityToResponse, entityToCommonResponse | S:脱敏方法为私有实例方法且从未被调用，实际脱敏靠 DTO 的 getter 兜底。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/entity/===
+User.java[PB7T]: F:users 实体：用户名、密码哈希、手机、邮箱、角色、状态、JSON 扩展、MFA、语言与软删。 | R:code:src/main/java/com/example/java_weather_system/modules/user/mapper/UserMapper.java | A:User, passwordHash, Deleted | S:字段名 Deleted 与 is_deleted 列不一致时靠注解校正；角色只能是 admin/user，状态 ACTIVE/LOCKED/DISABLED。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/enumClass/===
+UserRole.java[DB5T]: F:用户角色枚举 ADMIN/USER，附中文标签与 JSON 反序列化入口。 | R:code:src/main/java/com/example/java_weather_system/modules/user/entity/User.java | A:fromCode, ADMIN, USER | S:fromCode 未匹配时抛 IllegalArgumentException，不是返回 null。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/mapper/===
+UserMapper.java[PB3T]: F:users 的 MyBatis-Plus Mapper，仅继承 BaseMapper。 | R:code:src/main/java/com/example/java_weather_system/modules/user/entity/User.java | A:UserMapper | S:无自定义 SQL，软删由 Service 置位。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/service/===
+UserService.java[AB6T]: F:用户服务契约：分页列表、更新资料、改密、管理员改状态与软删。 | R:code:src/main/java/com/example/java_weather_system/modules/user/service/impl/UserServiceImpl.java | A:getUserList, updateUser, updatePassword, updateUserStatus, softDeleteUser | S:改密与改状态均按 userId 直查，不存在抛 USER_NOT_EXIST。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/user/service/impl/===
+UserServiceImpl.java[AB8S]: F:用户实现：分页过滤与排序、资料部分更新、BCrypt 改密、管理员改状态与软删。 | R:code:src/main/java/com/example/java_weather_system/modules/user/mapper/UserMapper.java, code:src/main/java/com/example/java_weather_system/modules/user/convert/UserConvert.java | A:getUserList, updateUser, updatePassword, updateUserStatus, softDeleteUser | S:列表固定过 is_deleted=false；sortField 转下划线后直接进 ORDER BY；软删置 status=DELETED、deleted=true 与 deletedAt。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/DTO/forecast/command/===
+WeatherForecastCommandDTO.java[CB3T]: F:预报查询入参：区域必填，天数默认 7 且限 1~15。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/controller/WeatherForecastController.java | A:regionId, days | S:上限 15 源于和风 API 天数限制。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/DTO/forecast/response/===
+AstroResponseDTO.java[CB3T]: F:天文出参：日出日落、月出月落与月相。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/DTO/forecast/response/DailyForecastResponseDTO.java | A:sunrise, sunset, moonrise, moonset, moonPhase | S:时间用 OffsetDateTime，时区由和风返回。
+DailyForecastResponseDTO.java[CB4T]: F:每日预报出参：起止时间、天文、最高/最低/平均温、紫外线与昼夜时段。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/DTO/forecast/response/PeriodForecastResponseDTO.java | A:forecastStartTime, astro, tempMax, daytime, nighttime | S:温度用 ValueUnitDTO<BigDecimal>，JSON 字段名为 temperatureMax/Min/Avg。
+PeriodForecastResponseDTO.java[CB6T]: F:白天/夜间时段出参：天气、温度、风、阵风、降水、云量与湿度，含四个内部类。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/DTO/forecast/response/DailyForecastResponseDTO.java | A:startTime, condition, tempMax, wind, precipitation | S:forecastStartTime/EndTime 用 @JsonProperty 映射到 startTime/endTime；必须保留无参构造。
+WeatherForecastResponseDTO.java[CB4T]: F:预报总出参：区域 id 与名称加每日预报列表。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/DTO/forecast/response/DailyForecastResponseDTO.java | A:regionId, regionName, forecasts | S:无数据时返回空列表而非 null，前端提示加载中。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/DTO/statistics/command/===
+WeatherStatisticsCommandDTO.java[CB4T]: F:统计查询入参：区域、groupBy（daily/monthly/yearly）、日期范围、指标与聚合类型。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/controller/WeatherStatisticsController.java | A:regionId, groupBy, startDate, endDate, metric, statType | S:groupBy/metric/statType 进入 ${} 前必须 Service 白名单校验。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/DTO/statistics/response/===
+DailyStatisticsResponseDTO.java[CB4T]: F:按日统计点：日期、温度均值/极值、湿度、风速、降水总量与条数。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/DTO/statistics/response/WeatherStatisticsResponseDTO.java | A:date, avgTemperature, maxTemperature, totalPrecipitation, dataCount | S:无数据日不补零，前端按 date 自行对齐。
+MonthlyStatisticsResponseDTO.java[CB4T]: F:按月统计点：年、月与温度、湿度、风速、降水聚合值及条数。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/DTO/statistics/response/WeatherStatisticsResponseDTO.java | A:year, month, avgTemperature, totalPrecipitation, dataCount | S:月份为 1~12，不是 0 基。
+WeatherStatisticsResponseDTO.java[CB4T]: F:统计总出参：区域、维度、指标、聚合类型与泛型统计列表。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/WeatherStatisticsService.java | A:regionId, groupBy, metric, statType, statistics | S:statistics 为 List<?>，按 groupBy 实际装 Daily/Monthly/Yearly 之一。
+YearlyStatisticsResponseDTO.java[CB4T]: F:按年统计点：年份与温度、湿度、风速、降水聚合值及条数。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/DTO/statistics/response/WeatherStatisticsResponseDTO.java | A:year, avgTemperature, totalPrecipitation, dataCount | S:year 用于前端 x 轴标签，不返回日期。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/controller/===
+WeatherCsvController.java[EB6T]: F:CSV 导入接口 POST /weather/csv/upload，限 admin，multipart 文件加区域参数。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/WeatherCsvUploadService.java | A:upload | S:文件与区域参数同时校验；业务上限 50MB，Servlet 上限 500MB。
+WeatherDataController.java[EB6T]: F:气象数据只读接口：按区域分页查历史与查最新一条。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/WeatherDataService.java | A:getWeatherDataPage, getWeatherDataLatest | S:仅登录可访问；最新数据按 observed_at 倒序取第一条。
+WeatherForecastController.java[EB7T]: F:预报接口：GET 只读 DB，POST refresh/refresh-all 由管理员触发外部刷新。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/WeatherForecastService.java | A:getForecast, refresh, refreshAll | S:GET 无数据时异步触发刷新并返回空列表；写接口限 admin。
+WeatherStatisticsController.java[EB6T]: F:天气统计接口 GET /weather-data/statistics/，返回按日/月/年的聚合结果。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/WeatherStatisticsService.java | A:getWeatherStatistics | S:映射路径以 / 结尾，请求需带尾斜杠或由路径匹配兜底。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/convert/===
+WeatherDataConvert.java[CB6T]: F:和风实时响应与气象数据实体的双向静态转换，字段一对一搬运。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/entity/WeatherData.java | A:ToEntity, ToResponseDTO | S:observedAt/createdAt 用当前时间覆盖，不采用外部时间戳；null 实体返回 null。
+WeatherForecastConvert.java[DB5M]: F:和风预报 DTO 与 weather_forecast 实体的双向转换：整日汇总、白天/夜间分段、天文信息与 ValueUnit 单位包装。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/entity/WeatherForecast.java, code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherForecastServiceImpl.java | A:toEntity, toEntityList, EntityToDailyForecastResponseDTO, entityListToDailyForecastResponseDTOList, EntityToPeriodForecastResponseDTO | S:来源列表为空时返回 null 而非空集合，调用方须判空；温度缺省单位为 °C。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/entity/===
+WeatherData.java[DB6T]: F:weather_data 实体：区域、数据来源、温湿风压能见度等实测值与时区观测时间，对应唯一索引 (region_id, observed_at)。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/mapper/WeatherDataMapper.java, code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherDataServiceImpl.java | A:WeatherData, regionId, dataSource, observedAt | S:dataSource 取值 API/CSV/MANUAL/STATION，CSV 导入幂等依赖该唯一索引；无 is_deleted，记录按业务物理删除。
+WeatherForecast.java[DB6S]: F:weather_forecast 实体：按 (region_id, forecast_date) 存每日预报，含整日汇总、天文信息与白天/夜间分段字段。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/mapper/WeatherForecastMapper.java, code:src/main/java/com/example/java_weather_system/modules/weather/convert/WeatherForecastConvert.java | A:WeatherForecast, forecastDate, daytimeWeather, nighttimeWeather, updatedAt | S:唯一键 (region_id, forecast_date) 是 upsert 冲突目标；forecastDate 为 LocalDate 无时区，不能按 OffsetDateTime 处理。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/mapper/===
+WeatherDataMapper.java[PD7S]: F:weather_data 的 Mapper：以 @Select 文本块实现日/月/年三种统计聚合，时间范围可空动态跳过。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/entity/WeatherData.java, code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherStatisticsServiceImpl.java | A:getDailyStatistics, getMonthlyStatistics, getYearlyStatistics | S:统计列别名必须加双引号（如 COUNT(*) AS "dataCount"），否则 PG 转小写后取不到；聚合前过滤 temperature IS NOT NULL。
+WeatherForecastMapper.java[PD6S]: F:weather_forecast 的 Mapper：用原生 SQL 按 (region_id, forecast_date) 冲突时整行覆盖写入每日预报。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/entity/WeatherForecast.java, code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherForecastServiceImpl.java | A:upsert | S:冲突分支用 EXCLUDED.* 全字段覆盖并刷新 updated_at；接口未标 @Mapper，靠启动类 @MapperScan 扫描。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/service/===
+WeatherCsvUploadService.java[ED6T]: F:CSV 历史气象导入的服务契约：接收上传文件与导入命令，返回导入统计结果。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherCsvUploadServiceImpl.java | A:upload | S:契约不含校验细节，单文件 50MB 上限、分批与编码回退都在实现类。
+WeatherDataService.java[EB6T]: F:实时天气服务契约：单区域与全区域拉取保存、分页查询、最新一条查询。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherDataServiceImpl.java | A:saveCurrentWeather, saveAllCurrentWeather, getWeatherDataPage, getWeatherDataLatest, getLatestWeatherData | S:失败以 BusinessException 抛出，不做布尔返回值。
+WeatherForecastService.java[EB6T]: F:天气预报服务契约：读取未来 N 天预报、单区域刷新与全量刷新。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherForecastServiceImpl.java | A:getForecast, refreshForecast, refreshAllForecasts | S:刷新幂等性与并发控制由实现层的 tryLock 与 upsert 保证，调用方无需加锁。
+WeatherStatisticsService.java[EA5T]: F:天气统计服务契约：按日/月/年聚合温度、湿度、风速与降水。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherStatisticsServiceImpl.java | A:getStatistics | S:groupBy 仅 daily/monthly/yearly 三值，其他取值落到 daily 分支而非报错。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/service/impl/===
+WeatherCsvUploadServiceImpl.java[AB7M]: F:CSV 批量导入编排：大小/编码/表头校验、逐行解析为 weather_data、分批 JDBC 幂等写入、事务提交后删文件。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherDataBatchInserter.java, code:src/main/java/com/example/java_weather_system/infrastructure/filehandler/FileUploadService.java | A:upload, MAX_FILE_SIZE, BATCH_SIZE, DEFAULT_ZONE | S:业务上限 50MB 与 Servlet 500MB 分离；编码先 UTF-8，失败回退 GBK；表头必须含 observed_at 并归一化为小写下划线；无时区时间按 +08:00 解析；落盘后注册 afterCommit 删除，失败时静默清理。
+WeatherDataBatchInserter.java[PD7T]: F:用 JdbcTemplate 批量插入 weather_data，借助唯一索引实现 ON CONFLICT DO NOTHING 的幂等导入。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/entity/WeatherData.java, code:src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherCsvUploadServiceImpl.java | A:insertBatch | S:不能改用 saveBatch，其不支持 ON CONFLICT；返回实际插入行数，重复行被静默跳过不计入。
+WeatherDataServiceImpl.java[AB7S]: F:实时天气实现：调用和风天气转实体入库；全区域循环拉取并限速；分页排序查询与最新一条查询。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/qweather/QWeatherClient.java, code:src/main/java/com/example/java_weather_system/modules/weather/mapper/WeatherDataMapper.java | A:saveCurrentWeather, saveAllCurrentWeather, getWeatherDataPage, getWeatherDataLatest | S:区域不存在抛 REGION_NOT_FOUND；全量拉取逐条 try/catch 且每条 sleep 500ms 防限频；分页空结果抛 WEATHER_REGION_EMPTY；排序字段经 toUnderlineCase 转列名，存在注入面需谨慎。
+WeatherForecastServiceImpl.java[AB8M]: F:预报实现：读库优先，按需刷新（全局 ReentrantLock + 1 小时防抖），覆盖写先删今日及以后再逐条 upsert，并每日 3 点全量刷新。 | R:code:src/main/java/com/example/java_weather_system/infrastructure/qweather/QWeatherClient.java, code:src/main/java/com/example/java_weather_system/modules/weather/mapper/WeatherForecastMapper.java, code:src/main/java/com/example/java_weather_system/modules/weather/convert/WeatherForecastConvert.java | A:getForecast, maybeRefresh, doRefresh, refreshForecast, refreshAllForecasts | S:刷新失败仅记 warn 并返回旧数据；tryLock 失败直接跳过不阻塞；查询以 Asia/Shanghai 的今日为下界按日期升序 LIMIT days；拿到锁后须双重检查；分布式部署需替换为分布式锁。
+WeatherStatisticsServiceImpl.java[AA7S]: F:统计实现：校验区域后按 groupBy 分派日/月/年查询，再把 Map 结果手工映射为对应统计 DTO。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/mapper/WeatherDataMapper.java, code:src/main/java/com/example/java_weather_system/modules/region/mapper/RegionMapper.java | A:getStatistics, getDailyStats, getMonthlyStats, getYearlyStats | S:PG 返回列名全小写，取值须用 dataCount/avg_temperature 等原样 key；date 列须按 java.sql.Date 强转；dataCount 需经 Number 转换，null 记 0；不传时间范围即查全量历史。
+
+===/<repository>/src/main/java/com/example/java_weather_system/modules/weather/task/===
+WeatherDataTask.java[RW7T]: F:每小时整点定时任务：拉取所有区域实时天气，成功后立即触发预警检测。 | R:code:src/main/java/com/example/java_weather_system/modules/weather/service/WeatherDataService.java, code:src/main/java/com/example/java_weather_system/modules/alert/task/AlertRecordsTask.java | A:fetchAllCurrentWeather | S:任务方法内整体 try/catch，异常不得抛给调度线程；@PostConstruct 启动自执行代码已注释，不要恢复。
+
+===/<repository>/src/main/java/com/example/java_weather_system/security/===
+JwtAuthenticationFilter.java[II8T]: F:JWT 认证过滤器：公开路径跳过，其余从 Authorization 头取 token 校验后写入 SecurityContext（principal=userId，权限 ROLE_+roleType）。 | R:code:src/main/java/com/example/java_weather_system/security/JwtTokenUtil.java, code:src/main/java/com/example/java_weather_system/config/SecurityConfig.java, code:src/main/java/com/example/java_weather_system/modules/auth/service/impl/AuthServiceImpl.java | A:shouldNotFilter, doFilterInternal, clearSecurityContext | S:缺 token 与校验失败会直接写错误响应 return，不再走过滤器链；权限已加 ROLE_ 前缀，@PreAuthorize 须写 hasRole('admin')；用户不存在分支缺 return 属既有缺陷。
+JwtConfig.java[FI5T]: F:绑定 application.yaml 的 jwt.* 配置：密钥、过期时间、刷新过期时间、请求头名与 token 前缀。 | R:code:src/main/resources/application.yaml, code:src/main/java/com/example/java_weather_system/security/JwtTokenUtil.java | A:secret, expiration, refreshExpiration, header, tokenPrefix | S:secret 目前以明文写在配置文件，属已知技术债，应改为环境变量注入。
+JwtTokenUtil.java[LI8S]: F:JWT 工具：HMAC256 签发（userId/username/roleType，签发方 weather-system）、从请求头提取 token、校验并返回 TokenVerificationResult。 | R:code:src/main/java/com/example/java_weather_system/security/JwtConfig.java, code:src/main/java/com/example/java_weather_system/security/JwtAuthenticationFilter.java | A:generateToken, extractTokenFromRequest, validateToken, verifyToken, getJwtConfig | S:静态方法靠 ApplicationContextAware 取 JwtConfig，容器外调用会 NPE；所有校验异常统一返回 null 不外抛；token 原样返回 Authorization 头值，不剥离 Bearer 前缀。
+SecurityUtils.java[CI7T]: F:从 SecurityContext 读取当前登录态：用户 ID、用户名、是否登录、是否管理员。 | R:code:src/main/java/com/example/java_weather_system/security/JwtAuthenticationFilter.java, code:src/main/java/com/example/java_weather_system/security/JwtTokenUtil.java | A:getCurrentUserId, getCurrentUsername, isLoggedIn, isAdmin | S:getCurrentUserId 要求 principal 为 Long，否则抛 TOKEN_INVALID；定时任务等无请求上下文场景必须 try/catch，否则抛未登录异常中断流程。
+
+===/<repository>/src/main/java/com/example/java_weather_system/security/handler/===
+RestAccessDeniedHandler.java[II5T]: F:已登录但权限不足时返回 HTTP 403 与统一 Result JSON。 | R:code:src/main/java/com/example/java_weather_system/common/response/Result.java, code:src/main/java/com/example/java_weather_system/common/exception/ResultCode.java | A:handle | S:必须返回 403 状态码，不能改成 HTTP 200 只靠 body.code 表达；与 RestAuthenticationEntryPoint 分工为未登录 401 / 无权限 403。
+RestAuthenticationEntryPoint.java[II5T]: F:未认证访问受保护资源时返回 HTTP 401 与统一 Result JSON。 | R:code:src/main/java/com/example/java_weather_system/common/response/Result.java, code:src/main/java/com/example/java_weather_system/common/exception/ResultCode.java | A:commence | S:必须返回 401 状态码；响应体结构与全局 Result 一致，前端按 code 而非状态码文案判断。
+
+===/<repository>/src/main/resources/===
+application.yaml[FC9T]: F:全局运行配置：数据源与环境变量密码、上传大小上限、Caffeine 缓存、Liquibase changelog、关闭 JPA 建表、Tomcat 放宽限制、JWT、和风天气、上传目录与 GeoServer 连接。 | R:code:pom.xml, code:src/main/resources/db/changelog/db.changelog_master.sql, code:src/main/java/com/example/java_weather_system/security/JwtConfig.java | A:spring.datasource, spring.liquibase, server.port, jwt, qweather, app.geoserver | S:本地端口 5000，生产由 systemd 覆盖为 8080；PGSQL/QW/TIANDITU_KEY/JWT_SECRET 全走环境变量，缺 JWT_SECRET 则启动失败；server.compression.min-reponse-size 拼写错误导致该配置静默失效。
+
+===/<repository>/src/main/resources/db/changelog/===
+db.changelog_master.sql[PD9L]: F:Liquibase 全量迁移脚本（changeset admin:1-9）：建 schema 与业务表、索引、中文注释、初始化数据及后续增量变更。 | R:code:src/main/resources/application.yaml, code:pom.xml | A:changeset 1-9, polaris_weather, weather_data, admin_boundaries, layer_metadata, raster_data | S:已执行 changeset 严禁修改只能追加；DDL 必须幂等（IF NOT EXISTS，外键用 DO $$ 判 pg_constraint）；表和列必须写 COMMENT ON；weather_data 唯一索引 (region_id, observed_at) 是 CSV 幂等基础；admin_boundaries 的 bbox 四列缺 B-tree 索引、layer_key 唯一约束未排除软删行均属已知技术债。
+
+===/<repository>/src/test/java/com/example/java_weather_system/===
+JavaWeatherSystemApplicationTests.java[TQ5T]: F:上下文冒烟测试：Testcontainers 起 PostGIS，经 Liquibase 建表后加载 Spring 上下文并断言 PostGIS_Version 可查。 | R:code:src/main/java/com/example/java_weather_system/JavaWeatherSystemApplication.java, code:src/test/java/com/example/java_weather_system/integration/PostgisContainerTest.java | A:POSTGIS, registerProperties, contextLoads | S:必须覆盖数据源并补 jwt.secret 与 qweather.key，否则占位符解析失败；容器库走默认 public schema（迁移脚本无 schema 前缀）；Docker 未启动时整类跳过。
+
+===/<repository>/src/test/java/com/example/java_weather_system/common/util/===
+CollectionUtilsTest.java[TQ4T]: F:CollectionUtils 单元测试：正常转换、null/空集合返回空 Map、重复 key 抛 IllegalStateException。 | R:code:src/main/java/com/example/java_weather_system/common/util/CollectionUtils.java | A:should_convert_list_to_map, should_return_empty_map_for_null_or_empty, should_throw_when_key_duplicated | S:用 record 作测试夹具，不为测试引入 Lombok 实体；重复 key 抛异常是 toMap 的既定行为，不是缺陷。
+
+===/<repository>/src/test/java/com/example/java_weather_system/integration/===
+PostgisContainerTest.java[TQ5T]: F:PostGIS 集成测试地基：用 Testcontainers 启动 postgis/postgis:16-3.4，验证扩展可用且 geography 面积返回平方米。 | R:code:pom.xml | A:POSTGIS, postgis_should_be_available_and_compute_geography_area | S:postgis 镜像必须 asCompatibleSubstituteFor("postgres")，否则启动前即被拒；disabledWithoutDocker 让无 Docker 环境跳过；面积断言必须用 ::geography。
+
+===/<repository>/src/test/java/com/example/java_weather_system/modules/boundary/enumClass/===
+GeometryValidityReasonTest.java[TQ4T]: F:GeometryValidityReason 参数化单元测试：PostGIS 校验原因前缀到中文枚举的映射、优先级与兜底。 | R:code:src/main/java/com/example/java_weather_system/modules/boundary/enumClass/GeometryValidityReason.java | A:should_map_reason_prefix_to_enum, should_prefer_ring_self_intersection_over_self_intersection, should_return_unknown_for_null_or_blank | S:锁住枚举声明顺序——RING_SELF_INTERSECTION 必须排在 SELF_INTERSECTION 之前，否则被短前缀吞掉。
+
+===/<repository>/src/test/java/com/example/java_weather_system/modules/layer/controller/===
+LayerControllerTest.java[TQ6T]: F:LayerController 的 @WebMvcTest 切片测试：GET /api/v1/layers 的 Result 包装、图层字段与查询参数绑定。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/controller/LayerController.java, code:src/main/java/com/example/java_weather_system/config/WebConfig.java | A:should_return_layer_list_wrapped_in_result, should_bind_query_parameters | S:addFilters=false 只验 MVC 契约不管鉴权；路径带 /api/v1 因 WebConfig 统一加前缀；此类曾迫使 @MapperScan 迁出启动类。
