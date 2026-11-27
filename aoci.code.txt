@@ -1,16 +1,13 @@
 #AOCI-CODE-VOLUME: 1
 
 ===/<repository>/===
--files  Measure-Object -Line[ZZ1T]: F:误生成的命令输出文件，内容为 git show --stat 的提交统计文本，不是代码或配置。 | R:- | A:无 | S:文件名含 "-" 与空格，需 -LiteralPath；无引用可删。
 .gitattributes[FV2T]: F:声明换行策略：mvnw 用 LF、*.cmd 用 CRLF，保证跨平台脚本可执行。 | R:code:mvnw, code:mvnw.cmd | A:无 | S:IDE 自动换行转换会破坏该约定。
-.gitignore[FV4T]: F:忽略构建产物、IDE 配置、日志、运行期 data/ 与本地敏感配置（application-local.yml、*.env）。 | R:code:.gitattributes | A:data/, application-local.yml | S:data/ 整体忽略但保留 .gitkeep；密钥必须放 local 命名文件才不会被追踪。
-AGENTS.md[SV8S]: F:跨工具协作入口：指向 project_rules.md，内嵌协作分档、核心约束速览与变更审计规则，并含 AOCI 托管的仓库认知区块。 | R:code:.trae/rules/project_rules.md, code:aoci.txt, code:AI_CHANGELOG.md | A:协作分档, 核心约束速览, 变更审计 | S:产生文件写入的任务必须向 AI_CHANGELOG.md 追加记录；aoci:begin/end 区块由 AOCI 维护勿手改；规则变更应写 project_rules.md。
-HELP.md[SV1T]: F:Spring Initializr 模板残留文档，链接指向 Spring Boot 4.1.0 与 JDBC/Web 指南。 | R:- | A:无 | S:模板残留，不可据此判断项目版本（实际 3.3.4）。
+.gitignore[FV4T]: F:忽略构建产物、IDE 配置、日志、运行期 data/、本地敏感配置与 AOCI 运行账本 .aoci/。 | R:code:.gitattributes, code:aoci.txt | A:data/, application-local.yml, .aoci/ | S:data/ 整体忽略但保留 .gitkeep；密钥必须放 local 命名文件才不会被追踪；.aoci/ 仅本地生成不入库。
+AGENTS.md[SV8S]: F:跨工具协作入口：指向 project_rules.md，内嵌协作分档、核心约束速览与变更审计规则，并含 AOCI 托管的仓库认知区块。 | R:code:.trae/rules/project_rules.md, code:aoci.txt, code:docs/AI_CHANGELOG.md | A:协作分档, 核心约束速览, 变更审计 | S:产生文件写入的任务必须向 docs/AI_CHANGELOG.md 追加记录；aoci:begin/end 区块由 AOCI 维护勿手改；规则变更应写 project_rules.md。
 deploy-backend.sh[OV5T]: F:部署脚本：mvnw 打包 → scp 上传 JAR 至 /opt/polaris/app.jar → ssh systemctl restart polaris。 | R:code:mvnw, code:pom.xml | A:SERVER_IP, SERVER_USER, LOCAL_JAR_PATH | S:主机改由环境变量注入，未导出 SERVER_IP 时脚本以参数展开报错退出；SERVER_USER 缺省 root；改端口须同步 systemd。
 mvnw[XV3M]: F:Apache Maven Wrapper 3.3.4 的 Unix 启动脚本，按 properties 下载并执行固定版本 Maven。 | R:code:.mvn/wrapper/maven-wrapper.properties | A:无 | S:必须保持 LF 换行，否则 Linux 下无法执行。
 mvnw.cmd[XV3M]: F:Maven Wrapper 的 Windows 批处理启动脚本，定位/下载 Maven 并转发参数。 | R:code:.mvn/wrapper/maven-wrapper.properties | A:无 | S:必须保持 CRLF，删除会导致 Windows 构建失败。
 pom.xml[FV9S]: F:Maven 构建描述：Spring Boot 3.3.4 父 POM、Java 17，锁定 MyBatis-Plus 3.5.7、PostgreSQL、java-jwt、Hutool、JTS、Caffeine；测试侧含 Testcontainers、JaCoCo 与 surefire 配置。 | R:code:mvnw, code:HELP.md | A:spring-boot-starter-parent, mybatis-plus-spring-boot3-starter, jacoco-maven-plugin, maven-surefire-plugin | S:技术栈版本锁定，新增依赖须先获授权；Testcontainers 版本由 Boot BOM 管理；surefire 强制 api.version=1.44，因 TC 1.19 默认 1.32 被 Docker 29（最低 1.40）以 400 拒绝。
-AI_CHANGELOG.md[SG7S]: F:AI 变更审计日志：按任务记录要求、改动、影响、验证方式与遗留，并含仓库文件地图、阅读指南与全局待办。 | R:code:AGENTS.md | A:变更记录, 文件地图, 当前待办 | S:每条任务追加一条且不改写历史；编号连续递增；aoci*.txt 等工具托管资产单独注明；未写记录视为任务未完成。
 
 ===/<repository>/.mvn/wrapper/===
 maven-wrapper.properties[RV3T]: F:Maven Wrapper 配置：锁定 Maven 3.9.16，distributionType=only-script。 | R:code:mvnw, code:mvnw.cmd | A:distributionUrl, wrapperVersion | S:only-script 不携带 wrapper jar，首次构建需联网。
@@ -417,3 +414,7 @@ GeometryValidityReasonTest.java[TQ4T]: F:GeometryValidityReason 参数化单元�
 
 ===/<repository>/src/test/java/com/example/java_weather_system/modules/layer/controller/===
 LayerControllerTest.java[TQ6T]: F:LayerController 的 @WebMvcTest 切片测试：GET /api/v1/layers 的 Result 包装、图层字段与查询参数绑定。 | R:code:src/main/java/com/example/java_weather_system/modules/layer/controller/LayerController.java, code:src/main/java/com/example/java_weather_system/config/WebConfig.java | A:should_return_layer_list_wrapped_in_result, should_bind_query_parameters | S:addFilters=false 只验 MVC 契约不管鉴权；路径带 /api/v1 因 WebConfig 统一加前缀；此类曾迫使 @MapperScan 迁出启动类。
+
+===/<repository>/docs/===
+AI_CHANGELOG.md[SG7S]: F:AI 变更审计日志：按任务记录要求、改动、影响、验证方式与遗留，并含仓库文件地图、阅读指南与全局待办。 | R:code:AGENTS.md | A:变更记录, 文件地图, 当前待办 | S:每条任务追加一条且不改写历史；编号连续递增；aoci*.txt 等工具托管资产单独注明；未写记录视为任务未完成。
+HELP.md[SG2T]: F:Spring Initializr 生成的帮助文档，列出 Spring 官方文档、社区与入门指南链接。 | R:code:pom.xml | A:Spring Boot Reference Documentation | S:内容为脚手架模板，与项目实际无关；仅作参考保留，可随时删除。
