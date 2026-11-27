@@ -33,7 +33,7 @@ public class RegionController {
 
     //创建地区
     @PostMapping("/add")
-    @PreAuthorize("hasRole('ROLE_admin')")
+    @PreAuthorize("hasRole('admin')")
     public Result<RegionCommonResponseDTO> createRegion(@Valid @RequestBody RegionCreateCommandDTO commandDTO){
         Long currentUserId = SecurityUtils.getCurrentUserId();
         RegionCommonResponseDTO response = regionService.createRegion(commandDTO,currentUserId);
@@ -56,7 +56,7 @@ public class RegionController {
 
     //更新地区
     @PostMapping("/update")
-    @PreAuthorize("hasRole('ROLE_admin')")
+    @PreAuthorize("hasRole('admin')")
     public Result<?> updateRegion(@Valid @RequestBody RegionUpdateCommandDTO commandDTO){
         regionService.updateRegion(commandDTO);
         return Result.success(ResultCode.UPDATED);
@@ -64,7 +64,7 @@ public class RegionController {
 
     //软删除地区
     @DeleteMapping("/delete/{id}")
-    @PreAuthorize("hasRole('ROLE_admin')")
+    @PreAuthorize("hasRole('admin')")
     public Result<?> deleteRegion(@PathVariable Long id){
         regionService.deleteRegion(id);
         return Result.success();

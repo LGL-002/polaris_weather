@@ -363,15 +363,22 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
 
         log.info("边界记录已删除: id={}, name={}", id, entity.getName());
 
-        // 3. 后删文件（事务外副作用，失败不回滚 DB）
-        try {
-            boolean deleted = fileUploadService.delete(entity.getGeoJsonFilePath());
-            if (!deleted) {
-                log.warn("边界文件不存在或删除失败，需定时清理: {}", entity.getGeoJsonFilePath());
+        // 3. 文件删除必须等事务提交后执行：若事务回滚，文件还在，避免"库里有记录、磁盘文件已丢"
+        final String filePathToDelete = entity.getGeoJsonFilePath();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    boolean deleted = fileUploadService.delete(filePathToDelete);
+                    if (!deleted) {
+                        log.warn("边界文件不存在或删除失败，需定时清理: {}", filePathToDelete);
+                    }
+                } catch (Exception e) {
+                    // 清理失败只记日志，不能覆盖事务已成功的事实
+                    log.warn("边界文件删除异常，需手动清理: {}", filePathToDelete, e);
+                }
             }
-        } catch (Exception e) {
-            log.warn("边界文件删除异常，需手动清理: {}", entity.getGeoJsonFilePath(), e);
-        }
+        });
     }
 
     //下载边界数据

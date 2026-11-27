@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/admin/alert-rules")
-@PreAuthorize("hasRole('ROLE_admin')")
+@PreAuthorize("hasRole('admin')")
 public class AlertRuleController {
     @Resource
     private AlertRuleService alertRuleService;

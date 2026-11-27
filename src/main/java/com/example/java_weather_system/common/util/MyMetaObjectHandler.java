@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
 import org.apache.ibatis.reflection.MetaObject;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 @Component
 public class MyMetaObjectHandler implements MetaObjectHandler {
@@ -14,8 +14,9 @@ public class MyMetaObjectHandler implements MetaObjectHandler {
     public void insertFill(MetaObject metaObject) {
         // 如果实体类有 uuid 字段且未赋值，则自动生成
         this.strictInsertFill(metaObject, "uuid", String.class, UUID.randomUUID().toString());
-        // 如果还有其他字段如 created_at，也在此填充
-        this.strictInsertFill(metaObject, "createdAt", LocalDateTime.class, LocalDateTime.now());
+        // createdAt 必须用 OffsetDateTime 填充：strictInsertFill 会比对字段声明类型，
+        // 用 LocalDateTime 时类型不匹配会被静默跳过，导致 created_at 入库为 null
+        this.strictInsertFill(metaObject, "createdAt", OffsetDateTime.class, OffsetDateTime.now());
     }
 
     @Override

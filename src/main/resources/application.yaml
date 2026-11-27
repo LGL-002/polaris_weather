@@ -44,10 +44,14 @@ server:
   tomcat:
     max-swallow-size: -1  # -1 = 不限制吞入的请求体大小
     max-http-from-post-size: 100MB
+    #连接超时时间(ms),避免慢上传让容器主动断开
+    connection-timeout: 300000
 
 #JWT配置
 jwt:
-  secret: MySecretKeyForJWT2006!@#$%^&*()_+SecureKeyHere
+  # 密钥只能由环境变量注入，禁止把明文写进仓库（历史值已泄露到 Git，上线前必须换新）
+  # 本机设置：setx JWT_SECRET "<至少32字节的随机串>"，改完需重开终端
+  secret: ${JWT_SECRET}
   expiration: 86400000 #24小时
   refresh-expiration: 604800000 #7天
   header: Authorization #token头部名称
@@ -74,6 +78,6 @@ app:
     password: geoserver
     workspace: polaris
     connect-timeout: 5s
-    read-timeout: 30s
+    read-timeout: 300s
     auto-init: true
 

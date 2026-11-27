@@ -25,7 +25,7 @@ public class UserController {
 
     //获取用户列表
     @GetMapping
-    @PreAuthorize("hasRole('ROLE_admin')")
+    @PreAuthorize("hasRole('admin')")
     public Result<PageResponseDTO<UserCommonResponseDTO>> getUserList(@Valid UserQueryCommandDTO commandDTO) {
         PageResponseDTO<UserCommonResponseDTO> response = userService.getUserList(commandDTO);
         return Result.success(response);
@@ -63,7 +63,7 @@ public class UserController {
 
     //更新用户状态
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('ROLE_admin')")
+    @PreAuthorize("hasRole('admin')")
     public Result<?> updateStatus(@PathVariable Long id, @Valid @RequestBody StatusUpdateCommandDTO commandDTO) {
         userService.updateUserStatus(id, commandDTO);
         return Result.success();
@@ -71,7 +71,7 @@ public class UserController {
 
     //软删除用户
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ROLE_admin')")
+    @PreAuthorize("hasRole('admin')")
     public Result<?> softDeleteUser(@PathVariable Long id) {
         Long currentUserId = SecurityUtils.getCurrentUserId(); // 获取当前登录用户ID
         // 判断当前用户是否是自己

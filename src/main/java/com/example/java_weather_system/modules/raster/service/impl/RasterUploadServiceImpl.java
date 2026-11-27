@@ -247,7 +247,9 @@ public class RasterUploadServiceImpl implements RasterUploadService {
     public RasterDataResponseDTO getById(Long id) {
         RasterData entity = rasterDataMapper.selectById(id);
         if (entity == null || Boolean.TRUE.equals(entity.getIsDeleted())) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "栅格数据不存在: " + id,HttpStatus.NOT_FOUND);
+            // 必须用静态工厂：new BusinessException(RC, "文案") 的第二参是 data，前端只会看到默认 message
+            throw BusinessException.withMessageAndStatus(ResultCode.RASTER_NOT_FOUND,
+                    "栅格数据不存在: " + id, HttpStatus.NOT_FOUND);
         }
         RasterDataResponseDTO dto = RasterConvert.toResponseDTO(entity);
         Region region = regionService.getRegionById(entity.getRegionId());
