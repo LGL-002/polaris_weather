@@ -45,6 +45,18 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #020 · 2026-12-04 · 建立前后端 Agent 接口协作契约与投递箱
+
+- **你的要求**：制定后端与前端 Agent 的 API 交互契约；指定前端生成文件的存放位置；提供一份给前端 Agent 的提示词。
+- **改动**：
+  - 新增 [docs/contract/API_CONTRACT.md](../docs/contract/API_CONTRACT.md)：角色分工、基础约定、模块路径总览、关键接口、兼容规则、联调验收。
+  - 新增 [docs/contract/API_CHANGELOG.md](../docs/contract/API_CHANGELOG.md)：后端 → 前端的变更日志，含 API-001~003 三条基线记录。
+  - 新增 [docs/contract/INBOX/README.md](../docs/contract/INBOX/README.md)：前端投递箱规范、ISSUE 命名与模板、状态流转。
+  - 新增 [docs/contract/PROMPT_FOR_FRONTEND_AGENT.md](../docs/contract/PROMPT_FOR_FRONTEND_AGENT.md)：可直接复制给前端 Agent 的提示词。
+- **影响范围**：纯文档，**不影响应用运行行为**、不涉及接口与数据库。
+- **如何验证**：确认四个文件存在；让前端 Agent 按提示词执行，应能正确读取契约并在 `INBOX/` 生成 ISSUE 文件。
+- **遗留**：契约中接口清单以模块根路径 + 关键接口为主，未逐条罗列全部方法，后续新增接口需同步追加 `API_CHANGELOG.md`。
+
 ### #019 · 2026-12-04 · 新增管理员手动触发：即时预警检测 / 即时拉取天气
 
 - **你的要求**：定时任务只能等整点，想立刻查看数据变化；需要管理员可手动触发单次预警审查或从和风天气拉取的 API，只在本地开发环境改。
