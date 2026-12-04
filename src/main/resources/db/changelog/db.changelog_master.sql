@@ -969,3 +969,24 @@ SET min_lon = ST_XMin(geom),
 WHERE geom IS NOT NULL
   AND NOT ST_IsEmpty(geom)
   AND (min_lon IS NULL OR min_lat IS NULL OR max_lon IS NULL OR max_lat IS NULL);
+
+--changeset admin:13 splitStatements:false endDelimiter:;
+--comment: 新增温度类预警规则（低温 / 高温）
+
+-- ============================================================
+-- 背景：原有 3 条规则只覆盖降水和风速（降水>25/50、风速>20）。
+--  和风实时天气的降水通常是个位数 mm、风速多在 20m/s 以下，
+--  导致线上长期没有预警记录，看起来像"预警功能没生效"。
+--  温度是冬季最常用的监测量，补两条温度规则让预警有实际业务含义。
+--
+-- 级别只能用 红色/橙色/黄色（chk_alert_level 约束），故低温也用「黄色」。
+-- WHERE NOT EXISTS 保证可重复执行，不影响已有规则。
+-- ============================================================
+
+INSERT INTO alert_rules (rule_name, data_type, operator, threshold, alert_level, description)
+SELECT '低温黄色预警', 'temperature', '<', 5.0, '黄色', '气温低于 5°C，请注意防寒保暖，防范道路结冰'
+WHERE NOT EXISTS (SELECT 1 FROM alert_rules WHERE rule_name = '低温黄色预警');
+
+INSERT INTO alert_rules (rule_name, data_type, operator, threshold, alert_level, description)
+SELECT '高温黄色预警', 'temperature', '>', 35.0, '黄色', '气温超过 35°C，请防范中暑与高温作业风险'
+WHERE NOT EXISTS (SELECT 1 FROM alert_rules WHERE rule_name = '高温黄色预警');
