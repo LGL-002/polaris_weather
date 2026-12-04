@@ -30,8 +30,10 @@ logs/
 log/
 
 # ========== 运行期数据（★ 你的项目必须忽略） ==========
-data/
-!data/.gitkeep
+# 只忽略仓库根目录的 data/（上传文件、GeoJSON 等运行期产物）
+# 注意：不要写成 data/，否则会误伤 Java 包 com.example...modules.weather.DTO.data
+/data/
+!/data/.gitkeep
 
 # ========== 敏感配置 ==========
 # 如果你的 application.yml 里有和风天气 API Key，用 local 配置隔离

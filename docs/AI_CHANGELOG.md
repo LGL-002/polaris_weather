@@ -45,6 +45,21 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #014 · 2026-12-04 · 修复 CI 编译失败：`.gitignore` 误伤 Java 包 `DTO.data`
+
+- **你的要求**：CD 流水线报错（`package com.example...weather.DTO.data.* does not exist`、`cannot find symbol`），自行修复。
+- **根因**：`.gitignore` 中 `data/` 会匹配任意层级的同名目录，把源码包 `modules/weather/DTO/data/` 一起忽略了；这些 DTO 从未入库，CI 检出后编译必然失败（本地能编译只因为文件在工作区）。
+- **改动**：
+  - [.gitignore](../.gitignore)：`data/` → `/data/`，只忽略仓库根目录的运行期上传目录，并加注释说明原因。
+  - 补入库 6 个 DTO：`WeatherCsvUploadCommandDTO`、`WeatherDataLatestCommandDTO`、`WeatherDataQueryCommandDTO`、`WeatherCsvUploadResponseDTO`、`WeatherDataCurrentResponseDTO`、`WeatherDataListResponseDTO`。
+- **影响范围**：修复构建，**运行时行为不变**（类文件本地一直存在，只是缺失版本控制）。
+- **如何验证**：
+  ```bash
+  git status --short --ignored src/main/java   # 不应再有被忽略的源码
+  ./mvnw clean package -DskipITs               # 干净检出可编译
+  ```
+- **遗留**：无。
+
 ### #013 · 2026-12-04 · 提交本地代码并与远程分支合并，清理重复 CD 工作流
 
 - **你的要求**：先提交最近的代码并上传到 GitHub，因为运行 CD 时发现部分代码缺失。
