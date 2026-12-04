@@ -45,6 +45,19 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #021 · 2026-12-04 · 建立代码阅读文档体系与前端 AGENTS.md 建设指南
+
+- **你的要求**：准备一套「未来阅读 AI 生成代码」的文档指导；并指导前端 Agent 根据前端项目构建自己的 AGENTS.md。
+- **说明**：后端仓库已有 `AGENTS.md` 与 `.trae/rules/project_rules.md`，缺的是前端仓库的同类文件，以及后端的阅读型文档。
+- **改动**：
+  - 新增 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)：运行时拓扑、控制/数据平面、代码组织、四条数据流、不变量、术语表。
+  - 新增 [docs/CODE_MAP.md](../docs/CODE_MAP.md)：模块 ↔ Controller ↔ Service ↔ 表映射、技术能力层、测试、以及「我想改 X」索引。
+  - 新增 [docs/READING_GUIDE.md](../docs/READING_GUIDE.md)：文档地图、三条阅读路径、读代码 6 问、已知坑速查、文档维护规则。
+  - 新增 [docs/contract/FRONTEND_AGENTS_GUIDE.md](../docs/contract/FRONTEND_AGENTS_GUIDE.md)：前端 AGENTS.md 的 10 个必含部分、生成提示词、验收清单。
+- **影响范围**：纯文档，**不影响应用运行行为**。
+- **如何验证**：按 `READING_GUIDE.md` 路径 A 走一遍，能定位到对应源码；把 `FRONTEND_AGENTS_GUIDE.md` 第 4 节提示词发给前端 Agent，应产出前端 `AGENTS.md`。
+- **遗留**：`CODE_MAP.md` 中类名以实际为准，若后续重命名需同步维护；前端 `AGENTS.md` 由前端 Agent 生成，尚未生成。
+
 ### #020 · 2026-12-04 · 建立前后端 Agent 接口协作契约与投递箱
 
 - **你的要求**：制定后端与前端 Agent 的 API 交互契约；指定前端生成文件的存放位置；提供一份给前端 Agent 的提示词。
