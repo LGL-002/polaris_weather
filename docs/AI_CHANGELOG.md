@@ -45,6 +45,16 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #022 · 2026-12-04 · 回复前端协作通知，确认看板字段与 API-003 联调状态
+
+- **你的要求**：阅读前端投递的 `ISSUE-20261204-2026-frontend-agents-md-notice.md` 并处理。
+- **改动**：
+  - [ISSUE-20261204-2026-frontend-agents-md-notice.md](contract/INBOX/ISSUE-20261204-2026-frontend-agents-md-notice.md)：状态改为 `RESOLVED`，填写「后端回复」（看板完整字段、空值语义、缓存说明；API-003 本地可用/生产未部署）。
+  - [API_CONTRACT.md](contract/API_CONTRACT.md) 4.3：补充看板返回字段清单，接口本身无变化。
+- **影响范围**：纯文档，**不影响应用运行行为**。
+- **如何验证**：`curl -H "Authorization: Bearer <token>" http://localhost:5000/api/v1/dashboard/overview` 返回字段与文档一致。
+- **遗留**：生产环境尚未部署 API-003 的两个手动接口，需触发 CD；前端验证通过后应把 ISSUE 状态改为 `CLOSED`。
+
 ### #021 · 2026-12-04 · 建立代码阅读文档体系与前端 AGENTS.md 建设指南
 
 - **你的要求**：准备一套「未来阅读 AI 生成代码」的文档指导；并指导前端 Agent 根据前端项目构建自己的 AGENTS.md。

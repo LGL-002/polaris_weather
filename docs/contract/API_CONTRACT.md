@@ -115,9 +115,19 @@ GET /api/v1/alert-records/page?pageNum=1&pageSize=10&regionId=&alertLevel=&isRes
 GET /api/v1/dashboard/overview
 ```
 
-包含天气快照、24h 温度趋势、预警统计（`total` / `unresolved` / `byLevel` / `topRegions`）、区域覆盖、采集点。
+返回 `data` 字段：
 
-> 该接口有 **5 分钟 Caffeine 缓存**。手动触发预警后立即刷新可能仍是旧值，前端要么提示"数据最多延迟 5 分钟"，要么等缓存过期再拉。
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `current` | object | 对象恒存在；`avgTemp` / `maxTemp` / `minTemp` / `avgHumidity` 可能为 `null`，`dataCount` 为近 24h 记录数 |
+| `trend24h` | array | 按小时分桶，无数据为 `[]`；元素 `{ bucket, avg, max, min, count }`，`bucket` 带时区 |
+| `alerts` | object | 近 7 天统计：`total`、`unresolved`、`byLevel`（只含有记录的级别，取值用 `byLevel[level] ?? 0`）、`topRegions[{regionId,regionName,count}]` |
+| `regions` | object | `totalRegions`、`withBoundary`、`withWeather`、`withRaster`、`boundaryCoverage` / `weatherCoverage` / `rasterCoverage`（0~1 比例） |
+| `stations` | object | `total`、`active` |
+
+- 任意已登录用户可调用，无需 admin。
+- 整个 `data` 有 **5 分钟 Caffeine 缓存**：手动触发 `fetch` / `detect` 后立即刷新可能仍是旧值。
+- 该接口可用于替换首页的多接口组合，减少请求数。
 
 ### 4.4 图层目录
 
