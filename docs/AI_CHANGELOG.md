@@ -45,6 +45,23 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #013 · 2026-12-04 · 提交本地代码并与远程分支合并，清理重复 CD 工作流
+
+- **你的要求**：先提交最近的代码并上传到 GitHub，因为运行 CD 时发现部分代码缺失。
+- **改动**：
+  - 提交本地全部改动（22 个文件）：预警去重/判空、CSV 纯日期解析、`min-response-size` 拼写修正、GeoServer 密码改 `${GeoServer}`、测试与文档、`.github/workflows/{ci,deploy}.yml`、`.trae/rules/project_rules.md`。
+  - `git merge origin/main`：并入远程网页端创建的 `cd-backend.yml`。
+  - 删除 `.github/workflows/cd-backend.yml`：与本地 `deploy.yml` 内容完全一致（diff 为空），保留 `deploy.yml` 作为唯一 CD 工作流，避免 Actions 列表出现两个同名「CD - 后端部署」。
+  - `docs/AI_CHANGELOG.md` #012 中的服务器真实 IP 替换为 `<SERVER_IP>` 占位，符合敏感信息规范。
+- **影响范围**：仅版本控制与工作流组织，**不影响运行时业务行为**；删除重复工作流不会改变部署能力。
+- **如何验证**：
+  ```bash
+  git log --oneline -4
+  git ls-files .github/workflows     # 只应看到 ci.yml 和 deploy.yml
+  ```
+  推送后 GitHub → Actions 左侧列表中「CD - 后端部署」只出现一项。
+- **遗留**：`.trae/rules/project_rules.md` 已入库（AGENTS.md 中引用了它）；如不希望 IDE 规则进入仓库可再移除。
+
 ### #012 · 2026-12-04 · 后端 CI/CD 流水线 + 线上预警为 0 根因排查
 
 - **你的要求**：线上 `http://<SERVER_IP>/` 预警记录为 0、本地有；本地代码对比 `48b2dd28` 部署版本无业务差异；创建后端 CI/CD；输出前端接口契约报告。
