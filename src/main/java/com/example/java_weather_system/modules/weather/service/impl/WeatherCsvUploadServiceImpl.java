@@ -24,6 +24,7 @@ import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -218,7 +219,15 @@ public class WeatherCsvUploadServiceImpl implements WeatherCsvUploadService {
                 return LocalDateTime.parse(value, fmt).atOffset(DEFAULT_ZONE);
             } catch (DateTimeParseException ignore) {}
         }
-        throw new BusinessException(ResultCode.PARAM_ERROR, "时间格式无法识别: " + value);
+        // 纯日期（yyyy-MM-dd）没有时间部分，LocalDateTime.parse 一定失败，
+        // 需要单独按 LocalDate 解析后补 00:00，否则「2026-08-01」这种常见写法会被误判为非法
+        try {
+            return LocalDate.parse(value, DateTimeFormatter.ofPattern("yyyy-MM-dd"))
+                    .atStartOfDay()
+                    .atOffset(DEFAULT_ZONE);
+        } catch (DateTimeParseException ignore) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "时间格式无法识别: " + value);
+        }
     }
 
     private Long readLong(String[] cols, Map<String, Integer> idx, String col) {

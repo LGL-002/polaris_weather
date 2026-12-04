@@ -53,3 +53,5 @@ desktop.ini
 
 # ========== AOCI 运行账本（本地生成，不入库） ==========
 .aoci/
+deploy_key
+deploy_key.pub

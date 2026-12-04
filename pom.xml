@@ -71,6 +71,12 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Spring Security 测试支持：@WithMockUser / @WithAnonymousUser -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- 集成测试用真实 PostGIS 容器，版本由 Boot BOM 管理 -->
         <dependency>
             <groupId>org.testcontainers</groupId>

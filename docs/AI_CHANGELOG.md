@@ -29,21 +29,149 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 二、仓库文件地图（哪些文件是干什么的）
 
-| 位置 | 性质 | 说明 |
-| :--- | :--- | :--- |
-| `src/main/java/**` | 业务代码 | 分层：`modules/`（按业务）、`infrastructure/`（技术能力）、`common/`、`config/`、`security/` |
-| `src/main/resources/application.yaml` | 运行配置 | 端口、数据源、JWT、和风天气、GeoServer、上传目录 |
-| `src/main/resources/db/changelog/db.changelog_master.sql` | 数据库迁移 | Liquibase，只追加 changeset，不改已执行的 |
-| `src/test/java/**` | 测试代码 | 单元测试（无容器）、`@WebMvcTest` 切片、`integration/` 容器集成测试 |
-| `pom.xml` | 构建 | 依赖、surefire（含 `api.version`）、JaCoCo |
-| `deploy-backend.sh` | 部署脚本 | 主机信息已改为环境变量 `SERVER_IP` |
-| `AGENTS.md` | AI 协作规则 | 分档授权、核心约束、AOCI、变更审计 |
-| `.trae/rules/project_rules.md` | 项目宪法 | 架构铁律、PostGIS 规范、错误码等，优先级最高 |
-| `aoci*.txt` / `.aoci/` | 工具托管 | AOCI 仓库认知索引，勿手改 |
+| 位置                                                        | 性质        | 说明                                                                                                   |
+| :---------------------------------------------------------- | :---------- | :----------------------------------------------------------------------------------------------------- |
+| `src/main/java/**`                                        | 业务代码    | 分层：`modules/`（按业务）、`infrastructure/`（技术能力）、`common/`、`config/`、`security/` |
+| `src/main/resources/application.yaml`                     | 运行配置    | 端口、数据源、JWT、和风天气、GeoServer、上传目录                                                       |
+| `src/main/resources/db/changelog/db.changelog_master.sql` | 数据库迁移  | Liquibase，只追加 changeset，不改已执行的                                                              |
+| `src/test/java/**`                                        | 测试代码    | 单元测试（无容器）、`@WebMvcTest` 切片、`integration/` 容器集成测试                                |
+| `pom.xml`                                                 | 构建        | 依赖、surefire（含 `api.version`）、JaCoCo                                                           |
+| `deploy-backend.sh`                                       | 部署脚本    | 主机信息已改为环境变量 `SERVER_IP`                                                                   |
+| `AGENTS.md`                                               | AI 协作规则 | 分档授权、核心约束、AOCI、变更审计                                                                     |
+| `.trae/rules/project_rules.md`                            | 项目宪法    | 架构铁律、PostGIS 规范、错误码等，优先级最高                                                           |
+| `aoci*.txt` / `.aoci/`                                  | 工具托管    | AOCI 仓库认知索引，勿手改                                                                              |
 
 ---
 
 ## 三、变更记录（最新在上）
+
+### #012 · 2026-12-04 · 后端 CI/CD 流水线 + 线上预警为 0 根因排查
+
+- **你的要求**：线上 `http://<SERVER_IP>/` 预警记录为 0、本地有；本地代码对比 `48b2dd28` 部署版本无业务差异；创建后端 CI/CD；输出前端接口契约报告。
+- **改动**：
+  - 新增 [.github/workflows/ci.yml](../.github/workflows/ci.yml)：push/PR 到 main 自动触发 → JDK 17 + Maven Wrapper → `clean verify -DskipITs` → 上传 surefire 报告。并发组按分支隔离，旧运行自动取消。
+  - 新增 [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)：`workflow_dispatch` 手动触发 → 打包 → SCP 原子传输 → `systemctl restart polaris` → HTTP 健康检查。支持 `skip_tests` 输入参数快速部署。
+- **影响范围**：纯构建/部署配置，**不影响运行时业务行为**。后端代码零改动。
+- **如何验证**：
+  ```bash
+  # 本地验证 CI 流程（已跑通，exit 0）
+  ./mvnw clean verify -DskipITs
+
+  # 推送后去 GitHub → Actions → 看 CI 流水线是否 PASS
+  # 手动部署：GitHub → Actions → "CD - 后端部署" → Run workflow
+  ```
+- **GitHub Secrets 必须配置**（仓库 Settings → Secrets and variables → Actions）：
+  | Secret | 说明 |
+  | :--- | :--- |
+  | `SERVER_IP` | 服务器公网 IP（在仓库 Secrets 中配置，勿写进仓库） |
+  | `SSH_PRIVATE_KEY` | 能登录服务器的私钥完整内容 |
+  | `SSH_PRIVATE_KEY_PASSPHRASE` | 私钥口令（如无则留空） |
+  | `SERVER_USER` | 可选，默认 `root` |
+- **根因结论**：线上预警为 0 不是代码问题。后端业务逻辑从 `48b2dd28` 到 HEAD 只有 `hasRole('ROLE_admin')` → `hasRole('admin')` 这一行权限注解修复（不影响预警链路）。根因在线上 **DB 数据层**：① `alert_rules` 表可能没有 Liquibase 初始化的 3 条规则（暴雨红/橙 + 大风黄）；② 和风天气 Key 可能未正确配置或未拉到天气数据。需在服务器上执行 `SELECT * FROM polaris_weather.alert_rules;` 和 `SELECT COUNT(*) FROM polaris_weather.weather_data;` 确认。
+- **前端接口契约**：已核对，前端 `polaris_weather` 的 alertRule.ts / alertRecord.ts 与后端 Controller 路径完全匹配，无需改动。详见本次会话给前端 Agent 的独立报告。
+- **遗留**：
+  - 线上 DB `alert_rules` 数据需人工确认（Liquibase `WHERE NOT EXISTS` 在表已存在但为空时会正确插入，但若之前有人手动创建了同名规则行则跳过）。
+  - CD workflow 暂未加回滚能力（systemd snapshot 或 `journalctl` 自动 revert），后续可补。
+
+### #011 · 2026-12-01 · 回填 admin_boundaries 存量几何的 bbox 四列
+
+- **你的要求**：先帮我回填 `admin_boundaries` 的 bbox 数据。
+- **改动**：
+  - [db.changelog_master.sql](../src/main/resources/db/changelog/db.changelog_master.sql)：新增 changeset `admin:12`，用 `ST_XMin/YMin/XMax/YMax(geom)` 反算 bbox 回填到 `min_lon/min_lat/max_lon/max_lat`；条件限定 `geom IS NOT NULL AND NOT ST_IsEmpty(geom) AND (四列有任一为 NULL)`，重复执行匹配 0 行，天然幂等。**不改 changeset 1~11**。
+  - `docs/ROADMAP.md`：T24 标记完成。
+- **影响范围**：数据修复类变更，无 Java 代码改动、无接口变化。只影响「bbox 为 NULL 但 geom 存在」的存量行——这些行以前会被 `searchByBbox` 的粗筛条件（`min_lon <= ?`，NULL 参与比较恒为 false）静默过滤掉。最新写入的边界由上传链路自行计算 bbox，不受影响。
+- **如何验证**（已在本机 dev 库执行）：
+  ```powershell
+  # 1. 统计待回填行数
+  psql -h localhost -U postgres -d polaris_weather -c `
+    "SELECT count(*) FROM polaris_weather.admin_boundaries
+     WHERE geom IS NOT NULL AND (min_lon IS NULL OR max_lon IS NULL);"
+  # 本机结果：3 条边界、3 条有 geom、need_backfill = 0（全部已一致，无需回填）
+
+  # 2. 事务内造一条 NULL bbox 的临时边界，验证回填真的生效后回滚
+  #    结果：INSERT 0 1 → UPDATE 1 → min/max = 100/30/101/31 → ROLLBACK（无残留）
+  ```
+- **遗留**：
+  1. changeset `admin:12` 已写入脚本但**尚未在 dev 库登记执行**（DATABASECHANGELOG 里只有 10/11）；下次启动应用时 Liquibase 会自动执行，因当前 0 行匹配，实际是空操作。
+  2. 生产环境启动后同样会自动执行，建议上线后用上面第 1 条 SQL 复核 `need_backfill = 0`。
+
+### #010 · 2026-12-01 · B 组测试加固：预警去重、空间 SQL 集成测试、CSV/文件处理器单测
+
+- **你的要求**：先做 B 组 P2 的测试加固。
+- **改动**：
+  - [AlertRecordsTask.java](../src/main/java/com/example/java_weather_system/modules/alert/task/AlertRecordsTask.java)：`extractValueByDataType` 改为先取 `BigDecimal` 再判空（原来直接 `.doubleValue()` 会 NPE）；阈值缺失跳过整条规则；新增重复告警去重；任务整体 try/catch 记日志（符合定时任务规范）。**运行时行为有变化**：同一区域同一规则在运营处理前不再每次调度都新增记录。
+  - [AlertRecordsService.java](../src/main/java/com/example/java_weather_system/modules/alert/service/AlertRecordsService.java) / [AlertRecordsServiceImpl.java](../src/main/java/com/example/java_weather_system/modules/alert/service/impl/AlertRecordsServiceImpl.java)：新增 `existsUnresolved(regionId, alertRuleId)`，用 `selectCount` 而非 `selectOne`（历史脏数据可能有多条未解决记录）。
+  - [WeatherCsvUploadServiceImpl.java](../src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherCsvUploadServiceImpl.java)：**修复缺陷**——纯日期 `2026-08-01` 用 `LocalDateTime.parse` 必然失败，此前会被误判为"时间格式无法识别"；现在单独按 `LocalDate` 解析并补 `+08:00` 的 00:00。**运行时行为有变化**：CSV 里只写日期的行从"报错"变为"正常入库"。
+  - 新增 [AlertRecordsTaskTest.java](../src/test/java/com/example/java_weather_system/modules/alert/task/AlertRecordsTaskTest.java)（8 用例，纯单元）。
+  - 新增 [FileTypeHandlerTest.java](../src/test/java/com/example/java_weather_system/infrastructure/filehandler/FileTypeHandlerTest.java)（22 用例，纯单元，覆盖三个 Handler + 注册表）。
+  - 新增 [WeatherCsvUploadServiceImplTest.java](../src/test/java/com/example/java_weather_system/modules/weather/service/impl/WeatherCsvUploadServiceImplTest.java)（11 用例，纯单元，覆盖时间/编码/清理/分批）。
+  - 新增 [AdminBoundaryMapperIntegrationTest.java](../src/test/java/com/example/java_weather_system/modules/boundary/mapper/AdminBoundaryMapperIntegrationTest.java)（9 用例，Testcontainers，覆盖框选假阳性剔除、边界线上的点、面积单位、changeset 10/11 的索引存在性）。
+  - 新增 [TESTING.md](TESTING.md)：测试运行指南（命令、三类测试、Docker 排障、命名约定）。
+- **影响范围**：预警任务与 CSV 导入的运行时行为有变化（见上）；其余为测试与文档。无 DDL 变更。
+- **如何验证**：
+  ```powershell
+  .\mvnw.cmd test          # 72 用例：58 通过 + 14 跳过（Docker 未启动）
+  docker info              # 先确认 Docker 引擎在跑
+  .\mvnw.cmd test "-Dtest=AdminBoundaryMapperIntegrationTest"
+  ```
+- **遗留**：
+  1. 本轮执行环境 Docker 引擎未启动，`AdminBoundaryMapperIntegrationTest` / `PostgisContainerTest` / `SecurityAuthTest` 共 14 个用例被跳过，**容器测试尚未实跑过**，需启动 Docker 后验证一次。
+  2. `WeatherDataBatchInserter` 的 `ON CONFLICT DO NOTHING` 幂等行为仍缺容器测试（T09 剩余项）。
+  3. 新发现：`admin_boundaries` 中 changeset 5 之前入库的存量数据 bbox 为 NULL，而 `searchByBbox` 的粗筛对 NULL 恒为 false，这些边界在框选里选不到 → 已登记 ROADMAP T24（回填 changeset）。
+
+### #009 · 2026-11-27 · A 组收尾：索引 changeset + 鉴权测试 + DTO 入库
+
+- **你的要求**：1. 压缩阈值拼写 / GeoServer 明文已自行解决；2. A 组请处理；3. bbox B-tree 索引需要讲解，附新手文档。
+- **改动**：
+  - 新增 [INDEX_BASICS.md](INDEX_BASICS.md)：索引优化新手文档（项目语境，三个真实案例 + EXPLAIN 对比 + 决策速查卡片）。
+  - 新增 Liquibase `admin:10`：`admin_boundaries(min_lon, min_lat, max_lon, max_lat)` 复合 B-tree 索引（`idx_admin_boundaries_bbox_4col`）。
+  - 新增 Liquibase `admin:11`：`layer_metadata.layer_key` 从全表唯一改为**部分唯一**（`WHERE is_deleted = false`），已软删的 layer_key 可以复用。
+  - ⚠️ **admin:11 踩坑后修复**：首次用 `DROP INDEX layer_metadata_layer_key_key` 删约束的隐式索引，PostgreSQL 拒绝（约束依赖它）。第二次改成 `ALTER TABLE ... DROP CONSTRAINT ...`，PG 会自动清理隐式索引。已在 SQL 注释中写明这个坑。
+  - 新增 [SecurityHasRoleGuardTest.java](../src/test/java/com/example/java_weather_system/security/SecurityHasRoleGuardTest.java)（纯单元测试，无 Docker 依赖）：扫描全项目所有 Controller 的 `@PreAuthorize`，锁住 `hasRole('admin')` **不能**多叠一层 `ROLE_` 前缀。当前 2/2 绿。
+  - 新增 [SecurityAuthTest.java](../src/test/java/com/example/java_weather_system/security/SecurityAuthTest.java)（集成测试，需要 Docker）：端到端 401 / admin token 200。
+  - [pom.xml](../pom.xml)：加 `spring-security-test`（test scope，`@WithMockUser`/`@WithAnonymousUser` 需要）。
+  - `YearlyStatisticsResponseDTO.java`：`git add` 入库（之前 untracked 但被 Service 引用，有丢失风险）。
+- **影响范围**：
+  - 数据库：2 个新 changeset 追加（admin:10 / admin:11），**不改 changeset 1~9**，幂等。
+  - 运行时：无代码行为改变——只是补缺失索引和测试。
+  - 编译：新增 test 依赖 `spring-security-test`（属于 Spring Security 体系，非新框架）。
+- **如何验证**：
+  ```powershell
+  # 全部测试（源码守卫在无 Docker 时也会跑）
+  .\mvnw.cmd test
+  # Docker 启动后再加跑集成场景
+  # PostGIS 里验证两个新索引
+  docker exec -it <postgres> psql -U test -d polaris_test -c \
+    "SELECT indexname FROM pg_indexes WHERE indexname IN \
+    ('idx_admin_boundaries_bbox_4col', 'uk_layer_metadata_layer_key_active');"
+  ```
+- **admin:11 失败后的修复步骤（用户已触发）**：
+  1. 手动执行 SQL：`DELETE FROM polaris_weather.databasechangelog WHERE changeid = '11' AND author = 'admin';`
+  2. 重启应用，Liquibase 会用修复后的 admin:11 重跑。
+- **遗留**：
+  - 数据库里 admin 的密码 hash 对不上 `test123`，所以 SecurityAuthTest 的 token 场景目前跳过；需要确认 Liquibase admin 原始密码才能激活。
+  - `application.yaml` 第 28 行 JPA 注释提 Flyway（实际是 Liquibase），属微改拼写，按分档留给 T20 对账时一起处理。
+
+### #008 · 2026-11-27 · 盘点项目现状并输出未来工作清单
+
+- **你的要求**：分析项目接下来需要做什么，并给出一份未来清单文档。
+- **改动**：
+  - 新增 [ROADMAP.md](ROADMAP.md)：23 条任务（T01~T23），按 A 立即处理 / B 测试加固 / C 性能与数据治理 / D 可观测性 / E 文档对账 / F 交付部署 六组组织，每条带证据、规模分档与验证方式；含里程碑排序与三张来源映射表（规则文件待办、技术债 7 项、本文件全局待办）。
+  - 本文件（AI_CHANGELOG.md）：追加本条记录，全局待办表补充新发现项。
+- **影响范围**：纯文档，**不影响运行时行为**，未改任何代码 / 配置 / 迁移脚本。
+- **如何验证**：
+  ```powershell
+  # 打开清单，对照第五节映射表可追溯每条任务的出处
+  start docs\ROADMAP.md
+  git status            # 应看到 docs/ROADMAP.md 为新增、本文件为修改
+  ```
+- **盘点中的关键新发现（此前清单未记录）**：
+  - `application.yaml` 第 39 行 `min-reponse-size` 拼写错误（应为 `min-response-size`），压缩阈值配置静默失效；
+  - GeoServer 密码仍明文写在 `application.yaml`（PGSQL/QW/JWT 已环境变量化，GeoServer 漏网）；
+  - `api_keys` / `user_download_record` / `file_attachments` / `weather_data_archive` 四张表零 Java 代码引用（归档表无分区，直接写入会报错）；
+  - `YearlyStatisticsResponseDTO.java` 已被 Service 引用但仍处 untracked，有丢失风险；
+  - 规则文件第 11 节技术债 7 项中 4 项已由 #003 修复，文档未对账。
+- **遗留**：ROADMAP 中全部任务均未开工，待按 AGENTS.md 分档逐条授权；规则文件技术债对账对应 T20。
 
 ### #007 · 2026-11-27 · 整理根目录文档并按类别提交
 
@@ -75,17 +203,21 @@ git diff --stat               # 只看每个文件改了多少行
 
 - **你的要求**：选方案 A，把 `contextLoads` 改成 Testcontainers 容器版。
 - **改动**：
+
   - [JavaWeatherSystemApplicationTests.java](../src/test/java/com/example/java_weather_system/JavaWeatherSystemApplicationTests.java)：`@SpringBootTest` + PostGIS 容器；`@DynamicPropertySource` 覆盖数据源，并补 `jwt.secret`、`qweather.key`；断言 `PostGIS_Version()` 可查。
   - [PostgisContainerTest.java](../src/test/java/com/example/java_weather_system/integration/PostgisContainerTest.java)：补 `asCompatibleSubstituteFor("postgres")`。
   - [pom.xml](../pom.xml)：surefire 固定 `api.version=1.44`（Testcontainers 1.19 默认 1.32，被 Docker 29 拒绝）。
 - **影响范围**：仅测试代码与构建配置，**不影响运行时业务行为**。
 - **如何验证**：
+
   ```powershell
   # Docker Desktop 必须在运行
   .\mvnw.cmd test
   ```
+
   期望：`Tests run: 17, Failures: 0, Errors: 0, Skipped: 0` + `BUILD SUCCESS`。
 - **遗留 / 注意**：
+
   - 在 Trae 终端跑测试时，若报 "Docker 不可用"，先清理 PATH 中的 `\\?\` 非法路径：
     `$env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and -not $_.StartsWith('\\?\') }) -join ';'`
   - 首次运行会拉 `postgis/postgis:16-3.4`（约 200MB）。
@@ -149,14 +281,23 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 四、当前待办（跨条目的全局清单）
 
-| 优先级 | 事项 | 来源 |
-| :--- | :--- | :--- |
-| P1 | `layer_metadata.layer_key` 唯一约束排除软删行（新 changeset） | #002 |
-| P1 | `admin_boundaries` bbox 四列补 B-tree 索引 | #002 |
-| P1 | 鉴权回归测试（锁住 `hasRole('admin')`） | #004 遗留 |
-| P2 | `AdminBoundaryMapperIT` 集成测试（框选/点包含/面积） | #004 遗留 |
-| P2 | `AlertRecordsTask` 去重与空值保护 | #002 |
-| P2 | README：写清「跑测试需要 Docker + api.version」 | #005 |
+> 2026-11-27 起，完整任务清单（含证据、规模、验证方式与里程碑）统一维护在 [ROADMAP.md](ROADMAP.md)，编号 T01~T23；本表只保留速查。
+
+| 优先级 | 事项                                                                  | 来源        | ROADMAP 编号                       |
+| :----- | :-------------------------------------------------------------------- | :---------- | :--------------------------------- |
+| P1     | `application.yaml` 压缩阈值 `min-reponse-size` 拼写错误           | #008 新发现 | T01                                |
+| P1     | GeoServer 密码改环境变量注入                                          | #008 新发现 | T02                                |
+| P1     | `admin_boundaries` bbox 四列补 B-tree 索引                          | #002        | T03                                |
+| P1     | `layer_metadata.layer_key` 唯一约束排除软删行（新 changeset）       | #002        | T04                                |
+| P1     | 鉴权回归测试（锁住 `hasRole('admin')`）                             | #004 遗留   | T05                                |
+| P1     | `YearlyStatisticsResponseDTO.java` 纳入 Git（untracked 但已被引用） | #008 新发现 | T06                                |
+| P2     | `AlertRecordsTask` 去重与空值保护                                   | #002        | T07 ✅                             |
+| P2     | `AdminBoundaryMapperIT` 集成测试（框选/点包含/面积）                | #004 遗留   | T08 ✅（待 Docker 实跑）           |
+| P2     | Service 核心链路测试（CSV 幂等 / 批量插入 / 文件 Handler）            | #008        | T09 ✅（`ON CONFLICT` 幂等待补） |
+| P2     | README：写清「跑测试需要 Docker + api.version」                       | #005        | T10 ✅ → [TESTING.md](TESTING.md)  |
+| P2     | `admin_boundaries` 存量行 bbox 回填（NULL 导致框选漏数据）          | #010 新发现 | T24                                |
+| P2     | 规则文件技术债表对账（4 项已修未销项）                                | #008        | T20                                |
+| P3     | 孤儿表 / 预留字段决策、百万级性能专项、Actuator/限流/API 文档         | #008        | T11~T17、T22                       |
 
 ---
 

@@ -893,3 +893,79 @@ COMMENT ON INDEX uk_weather_data_region_time
     IS 'CSV 导入幂等：同一区域同一时刻只保留一条记录';
 COMMENT ON COLUMN weather_data.data_source
     IS '数据来源：API（和风天气）/ CSV（用户导入）/ MANUAL（手工录入）/ STATION（采集点）';
+
+--changeset admin:10 splitStatements:false endDelimiter:;
+--comment: admin_boundaries bbox 四列补 B-tree 索引，让两级过滤的粗筛真的生效
+
+-- ============================================================
+-- 背景：searchByBbox 做的是 bbox 粗筛 + GIST 细筛的两级过滤，
+--  但 changeset 5 只加了 bbox 列、没建 B-tree，GIST 不认识普通列比较，
+--  导致粗筛退化成全表扫描。本次补索引让索引注释承诺真的成立。
+-- ============================================================
+
+-- 复合索引直接覆盖框选四条件。最左前缀原则让 1~4 列任意组合都能走。
+CREATE INDEX IF NOT EXISTS idx_admin_boundaries_bbox_4col
+    ON admin_boundaries(min_lon, min_lat, max_lon, max_lat);
+
+COMMENT ON INDEX idx_admin_boundaries_bbox_4col
+    IS 'searchByBbox 两级过滤的 B-tree 粗筛：先用 bbox 列比较筛掉完全不相交的边界，剩下再进 GIST 做几何相交判断';
+
+--changeset admin:11 splitStatements:false endDelimiter:;
+--comment: layer_metadata.layer_key 唯一约束改为部分唯一（排除已软删行）
+
+-- ============================================================
+-- 背景：changeset 6 的 UNIQUE 约束没带 WHERE is_deleted = false，
+--  导致 layer_metadataService.deleteByLayerKey 软删后，用同一个
+--  layer_key 重新注册图层会因唯一冲突失败。本次把全表唯一改成
+--  "只有 is_deleted = false 的行才唯一"，即已删除的 layer_key 可以复用。
+--
+-- 踩坑说明：PostgreSQL 列级 UNIQUE 会自动创建同名隐式索引，
+--  但这个索引是**被约束依赖**的——不能直接 DROP INDEX，必须先 DROP CONSTRAINT。
+--  先 DROP CONSTRAINT，PG 会自动删掉它背后的隐式索引。
+-- ============================================================
+
+-- 先删原约束（PG 会自动清理它的隐式索引 layer_metadata_layer_key_key）
+DO $$
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conname = 'layer_metadata_layer_key_key'
+              AND conrelid = 'layer_metadata'::regclass
+        ) THEN
+            EXECUTE 'ALTER TABLE layer_metadata DROP CONSTRAINT layer_metadata_layer_key_key';
+        END IF;
+    END $$;
+
+-- 再建部分唯一索引，WHERE 里只保留未软删的行
+CREATE UNIQUE INDEX IF NOT EXISTS uk_layer_metadata_layer_key_active
+    ON layer_metadata(layer_key)
+    WHERE is_deleted = false;
+
+COMMENT ON INDEX uk_layer_metadata_layer_key_active
+    IS 'layer_key 部分唯一：已软删的 layer_metadata 不算入冲突，允许删后用同 key 重建图层';
+
+--changeset admin:12 splitStatements:false endDelimiter:;
+--comment: 回填 admin_boundaries 存量几何的 bbox 四列
+
+-- ============================================================
+-- 背景：bbox 四列是 changeset 5 才加的，且只有"上传边界"这条链路
+--  会由 Service 从 GeoJSON 算好写入。changeset 5 之前入库的边界
+--  bbox 为 NULL，而 searchByBbox 的粗筛条件是
+--      min_lon <= ? AND max_lon >= ? AND ...
+--  对 NULL 恒为 false（SQL 三值逻辑），这些行会被永久过滤掉，
+--  表现为"库里有边界数据，但框选和前端都看不到"。
+--
+-- 处理：直接从 geom 反算 bbox 回填。ST_XMin/YMin/XMax/YMax 对
+--  几何取的是外接矩形，与上传链路的计算口径一致。
+--  只更新缺失的行，重复执行是幂等的（第二次匹配 0 行）。
+--  DECIMAL(10,6) 会自动按 6 位小数四舍五入，与上传链路精度一致。
+-- ============================================================
+
+UPDATE admin_boundaries
+SET min_lon = ST_XMin(geom),
+    min_lat = ST_YMin(geom),
+    max_lon = ST_XMax(geom),
+    max_lat = ST_YMax(geom)
+WHERE geom IS NOT NULL
+  AND NOT ST_IsEmpty(geom)
+  AND (min_lon IS NULL OR min_lat IS NULL OR max_lon IS NULL OR max_lat IS NULL);

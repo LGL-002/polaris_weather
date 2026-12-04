@@ -38,6 +38,24 @@ public class AlertRecordsServiceImpl implements AlertRecordsService {
         alertRecordMapper.insert(record);
     }
 
+    /**
+     * 同区域 + 同规则是否已有未解决记录。
+     *
+     * <p>用 count 而不是 selectOne：历史数据里可能存在多条未解决记录
+     * （去重逻辑上线前生成的），selectOne 会抛 TooManyResultsException。
+     */
+    @Override
+    public boolean existsUnresolved(Long regionId, Long alertRuleId) {
+        if (regionId == null || alertRuleId == null) {
+            return false;
+        }
+        Long count = alertRecordMapper.selectCount(new LambdaQueryWrapper<AlertRecords>()
+                .eq(AlertRecords::getRegionId, regionId)
+                .eq(AlertRecords::getAlertRuleId, alertRuleId)
+                .eq(AlertRecords::getIsResolved, false));
+        return count != null && count > 0;
+    }
+
     // 分页查询报警记录
     @Override
     public PageResponseDTO<AlertRecordsResponseDTO> queryPage(AlertRecordsQueryCommandDTO query) {

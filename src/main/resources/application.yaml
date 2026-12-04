@@ -24,7 +24,6 @@ spring:
     # PostgreSQL 默认 schema 是 public，如果需要指定 schema 可添加：
     # schemas: public
 
-  # 强烈建议关闭 Hibernate 的自动建表，全权交给 Flyway
   jpa:
     hibernate:
       ddl-auto: none
@@ -36,7 +35,7 @@ server:
   compression:
     enabled: true
     mime-types: application/json,application/geo+json,text/html,text/xml,text/plain
-    min-reponse-size: 1024
+    min-response-size: 1024
     request:
       enabled: true # 开启请求解压
       mime-types: application/json,application/xml # 需要解压的媒体类型
@@ -75,7 +74,7 @@ app:
   geoserver:
     url: http://localhost:8080/geoserver
     user: admin
-    password: geoserver
+    password: ${GeoServer}
     workspace: polaris
     connect-timeout: 5s
     read-timeout: 300s
