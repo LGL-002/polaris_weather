@@ -45,6 +45,22 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #015 · 2026-12-04 · 修复 CI 上 SecurityAuthTest 两处失败
+
+- **你的要求**：CI 仍然失败，日志见 `logs_127967232107`，自行修复。
+- **根因**：`SecurityAuthTest` 的 `@BeforeEach tryLogin()` 用 `test123` 登录，但 Liquibase 种入的 admin 密码是占位串（非 BCrypt），登录返回 400「密码错误」；`login()` 里用 `andExpect(status().isOk())`，失败抛的是 `AssertionError`（不是 `Exception`），`catch (Exception)` 捕获不到，于是 `WithToken` 和 `NoAuth` 两个测试都因 setup 失败而报错。本地 Docker 未启动、整个类被跳过，所以本地没暴露。
+- **改动**：[SecurityAuthTest.java](../src/test/java/com/example/java_weather_system/security/SecurityAuthTest.java)
+  - 在测试库（Testcontainers 临时库）把 admin 密码改写为 `test123` 的 BCrypt 哈希，让「带 token 访问」链路真实生效；
+  - `login()` 改为手动判断 HTTP 状态，失败抛带响应体的 `IllegalStateException`，不再用 `andExpect` 抛 `AssertionError`；
+  - 去掉 `WithToken` 里“登录失败就静默返回”的伪通过分支。
+- **影响范围**：仅测试代码，**不影响运行时业务行为**。
+- **如何验证**：
+  ```bash
+  ./mvnw test -Dtest=SecurityAuthTest      # 需要 Docker
+  ```
+  CI 上 72 个测试应全部通过。
+- **遗留**：Liquibase 种入的 admin 密码仍是占位串，真实环境请通过正常注册/改密流程设置密码（未在本次改动范围）。
+
 ### #014 · 2026-12-04 · 修复 CI 编译失败：`.gitignore` 误伤 Java 包 `DTO.data`
 
 - **你的要求**：CD 流水线报错（`package com.example...weather.DTO.data.* does not exist`、`cannot find symbol`），自行修复。

@@ -2,6 +2,9 @@ package com.example.java_weather_system.security;
 
 import com.example.java_weather_system.common.exception.ResultCode;
 import com.example.java_weather_system.modules.auth.DTO.command.AuthLoginCommandDTO;
+import com.example.java_weather_system.modules.user.entity.User;
+import com.example.java_weather_system.modules.user.mapper.UserMapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -10,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -63,6 +68,9 @@ class SecurityAuthTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private UserMapper userMapper;
+
     // ------------------------------------------------------------------
 
     @Nested
@@ -79,8 +87,10 @@ class SecurityAuthTest {
     }
 
     // ------------------------------------------------------------------
-    // admin token 场景（需要 Liquibase 初始化有 admin 账号 + 密码匹配）
-    // 登录失败时 adminToken 为 null，两个 token 测试会静默跳过
+    // admin token 场景
+    // Liquibase 种入的 admin 密码哈希是占位串（非 BCrypt），直接用 test123 登录必然 400。
+    // 这里在测试库把密码改写成 test123 的真实 BCrypt 哈希，让「带 token 访问」链路
+    // 得到真实验证；只影响容器内的临时库，不涉及任何生产数据。
     // ------------------------------------------------------------------
 
     private String adminToken;
@@ -88,12 +98,12 @@ class SecurityAuthTest {
     @BeforeEach
     void tryLogin() throws Exception {
         if (adminToken != null) return;
-        try {
-            adminToken = login("admin", "test123");
-        } catch (Exception ignored) {
-            // Liquibase 里 admin 的密码 hash 对不上 test123 就登录失败；
-            // 这不会导致测试报错——只是 admin token 场景跳过
-        }
+
+        userMapper.update(null, new LambdaUpdateWrapper<User>()
+                .eq(User::getUsername, "admin")
+                .set(User::getPasswordHash, new BCryptPasswordEncoder().encode("test123")));
+
+        adminToken = login("admin", "test123");
     }
 
     private String login(String username, String password) throws Exception {
@@ -102,22 +112,27 @@ class SecurityAuthTest {
         cmd.setPassword(password);
         String body = objectMapper.writeValueAsString(cmd);
 
-        String response = mockMvc.perform(
+        MockHttpServletResponse response = mockMvc.perform(
                         org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                                 .post("/api/v1/auth/login")
                                 .contentType("application/json")
                                 .content(body))
-                .andExpect(status().isOk())
                 .andReturn()
-                .getResponse()
-                .getContentAsString();
+                .getResponse();
 
-        Map map = objectMapper.readValue(response, Map.class);
+        // 不用 andExpect：登录失败时要能抛出可读异常，而不是 AssertionError
+        if (response.getStatus() != 200) {
+            throw new IllegalStateException("登录失败: HTTP " + response.getStatus()
+                    + " body=" + response.getContentAsString());
+        }
+
+        String content = response.getContentAsString();
+        Map map = objectMapper.readValue(content, Map.class);
         Object data = map.get("data");
         if (data instanceof Map dataMap) {
             return (String) dataMap.get("token");
         }
-        throw new RuntimeException("登录响应里没有 token: " + response);
+        throw new IllegalStateException("登录响应里没有 token: " + content);
     }
 
     // ------------------------------------------------------------------
@@ -127,12 +142,8 @@ class SecurityAuthTest {
     class WithToken {
 
         @Test
-        @DisplayName("如果 admin token 有效 → GET /api/v1/users 200 放行")
+        @DisplayName("admin token 有效 → GET /api/v1/users 200 放行")
         void admin_token_should_pass() throws Exception {
-            if (adminToken == null) {
-                // 数据库里 admin 密码对不上 test123，跳过
-                return;
-            }
             mockMvc.perform(get("/api/v1/users")
                             .header("Authorization", adminToken))
                     .andExpect(status().isOk());
