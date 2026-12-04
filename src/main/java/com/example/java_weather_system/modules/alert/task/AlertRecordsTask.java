@@ -30,29 +30,39 @@ public class AlertRecordsTask {
 
 
 
-    public void detectAlert() {
+    /**
+     * 执行一次预警检测。
+     *
+     * <p>定时任务与管理员手动触发共用此方法，保证两条入口的判定逻辑完全一致。
+     *
+     * @return 本次新生成的预警记录条数（异常时为 0）
+     */
+    public int detectAlert() {
         log.info("===== 开始执行定时任务：检测警报记录 =====");
+        int created = 0;
         try {
-            doDetect();
+            created = doDetect();
         } catch (Exception e) {
             // 定时任务内部必须吞掉异常：抛出去会打断调度线程，后续周期不再执行
             log.error("预警检测定时任务执行失败", e);
         }
-        log.info("========== 预警检测定时任务结束 ==========");
+        log.info("========== 预警检测定时任务结束，新增 {} 条 ==========", created);
+        return created;
     }
 
-    private void doDetect() {
+    private int doDetect() {
+        int created = 0;
         // 1.获取所有警报规则
         List<AlertRule> alertRules = alertRuleService.listActiveRules();
         if (alertRules.isEmpty()){
             log.info("没有启用的警报规则，不执行检测警报记录任务");
-            return;
+            return created;
         }
         // 2.获取所有地区
         List<Region> regions = regionService.list();
         if (regions.isEmpty()){
             log.info("没有地区数据，不执行检测警报记录任务");
-            return;
+            return created;
         }
 
         // 3.遍历规则和地区，检测警报记录
@@ -97,10 +107,12 @@ public class AlertRecordsTask {
                         .isResolved(false)
                         .build();
                 alertRecordsService.save(record);
+                created++;
                 log.info("✅ 生成预警记录：区域【{}】，规则【{}】，触发值【{}】",
                         region.getName(), alertRule.getRuleName(), currentValue);
             }
         }
+        return created;
     }
 
     //私有方法

@@ -45,6 +45,24 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #019 · 2026-12-04 · 新增管理员手动触发：即时预警检测 / 即时拉取天气
+
+- **你的要求**：定时任务只能等整点，想立刻查看数据变化；需要管理员可手动触发单次预警审查或从和风天气拉取的 API，只在本地开发环境改。
+- **改动**：
+  - [AlertRecordsTask.java](../src/main/java/com/example/java_weather_system/modules/alert/task/AlertRecordsTask.java)：`detectAlert()` 返回值由 `void` 改为 `int`（新增条数），内部逻辑与定时触发完全共用。
+  - [AlertRecordsController.java](../src/main/java/com/example/java_weather_system/modules/alert/controller/AlertRecordsController.java)：新增 `POST /alert-records/detect`，`@PreAuthorize("hasRole('admin')")`，返回新增预警条数。
+  - [WeatherDataController.java](../src/main/java/com/example/java_weather_system/modules/weather/controller/WeatherDataController.java)：新增 `POST /weather-data/fetch`，管理员同步拉取所有区域实时天气。
+- **影响范围**：仅新增两个写接口，**不改变**原有定时任务行为；`detectAlert` 返回值变化对现有调用方无影响（WeatherDataTask 忽略返回值）。对外路径分别为 `/api/v1/alert-records/detect`、`/api/v1/weather-data/fetch`。
+- **如何验证**：
+  ```bash
+  # 本地启动后，用管理员 token
+  curl -X POST -H "Authorization: Bearer <token>" http://localhost:5000/api/v1/alert-records/detect
+  # 期望：{"code":"00000","message":"...","data":0}
+  curl -X POST -H "Authorization: Bearer <token>" http://localhost:5000/api/v1/weather-data/fetch
+  ```
+  已执行 `mvnw clean test -Dtest=AlertRecordsTaskTest,SecurityHasRoleGuardTest`，测试通过。
+- **遗留**：`/weather-data/fetch` 为同步调用，13 个区域约 6~10 秒；未加并发互斥，若与整点任务同时触发可能重复拉取（有唯一索引兜底，不会重复入库）。
+
 ### #018 · 2026-12-04 · 线上新增温度类预警规则，验证预警链路
 
 - **你的要求**：连接服务器排查并处理「线上预警记录为 0」，选定方案为新增温度规则。
