@@ -52,18 +52,32 @@ jobs:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
       - name: 指纹校验（防止 MITM）
+        env:
+          SERVER_IP: ${{ secrets.SERVER_IP }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || '22' }}
         run: |
-          # 把服务器公钥指纹写进 known_hosts，scp/ssh 不会卡住询问
-          ssh-keyscan -H ${{ secrets.SERVER_IP }} >> ~/.ssh/known_hosts 2>/dev/null
+          mkdir -p ~/.ssh
+          touch ~/.ssh/known_hosts
+          # 扫不到指纹不阻断部署：失败时打印原因，后续 scp/ssh 用 accept-new 兜底
+          if ssh-keyscan -T 10 -p "${SERVER_PORT}" -H "${SERVER_IP}" >> ~/.ssh/known_hosts 2>/tmp/keyscan.err; then
+            echo "✅ 已写入主机指纹（端口 ${SERVER_PORT}）"
+          else
+            echo "::warning::ssh-keyscan 失败（端口 ${SERVER_PORT}），后续将使用 StrictHostKeyChecking=accept-new"
+            cat /tmp/keyscan.err || true
+          fi
 
       - name: 传输 JAR 到服务器
-        # SERVER_USER 默认 root，可通过 Secrets 覆盖
+        # SERVER_USER 默认 root，可通过 Secrets 覆盖；SERVER_PORT 默认 22
         env:
           SERVER_USER: ${{ secrets.SERVER_USER || 'root' }}
           SERVER_IP: ${{ secrets.SERVER_IP }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || '22' }}
         run: |
-          scp target/java_weather_system-0.0.1-SNAPSHOT.jar \
-            ${SERVER_USER}@${SERVER_IP}:/opt/polaris/app.jar.new
+          scp -P "${SERVER_PORT}" \
+              -o StrictHostKeyChecking=accept-new \
+              -o ConnectTimeout=15 \
+              target/java_weather_system-0.0.1-SNAPSHOT.jar \
+              ${SERVER_USER}@${SERVER_IP}:/opt/polaris/app.jar.new
 
       - name: 原子替换并重启服务
         # 先 mv .jar.new → app.jar（原子操作），再 systemctl restart
@@ -71,8 +85,12 @@ jobs:
         env:
           SERVER_USER: ${{ secrets.SERVER_USER || 'root' }}
           SERVER_IP: ${{ secrets.SERVER_IP }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || '22' }}
         run: |
-          ssh ${SERVER_USER}@${SERVER_IP} "
+          ssh -p "${SERVER_PORT}" \
+              -o StrictHostKeyChecking=accept-new \
+              -o ConnectTimeout=15 \
+              ${SERVER_USER}@${SERVER_IP} "
             set -e
             echo '🔄 原子替换 JAR...'
             mv /opt/polaris/app.jar.new /opt/polaris/app.jar

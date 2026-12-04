@@ -45,6 +45,18 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #016 · 2026-12-04 · CD 指纹校验步骤失败：改为容错并支持自定义 SSH 端口
+
+- **你的要求**：CD 在「指纹校验（防止 MITM）」步骤报 exit 1，自行修复。
+- **根因**：`ssh-keyscan` 未拿到主机指纹（端口不通/非 22 端口/被防火墙拦截），且原脚本把 stderr 丢弃（`2>/dev/null`）并直接以非零退出中断整个 job。
+- **改动**：[.github/workflows/deploy.yml](../.github/workflows/deploy.yml)
+  - keyscan 步骤加 `-T 10` 超时、`mkdir -p ~/.ssh`，失败只告警不中断，并打印 stderr 便于定位；
+  - 新增可选 Secret `SERVER_PORT`（默认 22），scp 用 `-P`、ssh 用 `-p`；
+  - scp/ssh 增加 `-o StrictHostKeyChecking=accept-new -o ConnectTimeout=15`，首次连接自动接受指纹。
+- **影响范围**：仅部署工作流，**不影响应用运行行为**。
+- **如何验证**：重新触发 CD，观察「指纹校验」步骤输出；若提示 keyscan 失败，随后 scp 步骤会显示真实连接错误（超时/拒绝/认证失败）。
+- **遗留**：若 scp 仍超时，说明 GitHub Runner 到服务器 22 端口不可达，需要放行 GitHub Actions IP 段或改用非标准端口/自托管 Runner。
+
 ### #015 · 2026-12-04 · 修复 CI 上 SecurityAuthTest 两处失败
 
 - **你的要求**：CI 仍然失败，日志见 `logs_127967232107`，自行修复。
