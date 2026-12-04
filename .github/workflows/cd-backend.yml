@@ -46,11 +46,10 @@ jobs:
 
       - name: 配置 SSH 客户端
         # 用 webfactory/ssh-agent 建立 agent，后面 scp/ssh 都能复用
+        # 最佳实践：用不带 passphrase 的专用部署私钥，存进一个 SSH_PRIVATE_KEY Secret 即可
         uses: webfactory/ssh-agent@v0.9.0
         with:
-          ssh-private-key: |
-            ${{ secrets.SSH_PRIVATE_KEY }}
-            ${{ secrets.SSH_PRIVATE_KEY_PASSPHRASE }}
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
       - name: 指纹校验（防止 MITM）
         run: |
