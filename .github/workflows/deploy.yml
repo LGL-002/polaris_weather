@@ -51,6 +51,12 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
+      - name: 校验部署密钥已加载
+        # 只打印指纹（SHA256），不泄露私钥内容；用来和服务器 authorized_keys 的指纹对比
+        run: |
+          echo "===== Agent 中已加载的密钥指纹 ====="
+          ssh-add -l -E sha256 || echo "::error::SSH agent 中没有密钥，请检查 SSH_PRIVATE_KEY Secret 是否是完整私钥"
+
       - name: 指纹校验（防止 MITM）
         env:
           SERVER_IP: ${{ secrets.SERVER_IP }}
@@ -73,9 +79,14 @@ jobs:
           SERVER_IP: ${{ secrets.SERVER_IP }}
           SERVER_PORT: ${{ secrets.SERVER_PORT || '22' }}
         run: |
+          # BatchMode + 只允许 publickey：公钥被拒时立即失败并给出明确原因，
+          # 不再出现「Permission denied, please try again」反复要密码
           scp -P "${SERVER_PORT}" \
               -o StrictHostKeyChecking=accept-new \
               -o ConnectTimeout=15 \
+              -o BatchMode=yes \
+              -o PreferredAuthentications=publickey \
+              -o NumberOfPasswordPrompts=0 \
               target/java_weather_system-0.0.1-SNAPSHOT.jar \
               ${SERVER_USER}@${SERVER_IP}:/opt/polaris/app.jar.new
 
@@ -90,6 +101,9 @@ jobs:
           ssh -p "${SERVER_PORT}" \
               -o StrictHostKeyChecking=accept-new \
               -o ConnectTimeout=15 \
+              -o BatchMode=yes \
+              -o PreferredAuthentications=publickey \
+              -o NumberOfPasswordPrompts=0 \
               ${SERVER_USER}@${SERVER_IP} "
             set -e
             echo '🔄 原子替换 JAR...'
@@ -106,12 +120,15 @@ jobs:
           SERVER_IP: ${{ secrets.SERVER_IP }}
         run: |
           echo "🌐 等待应用启动（最多 60s）..."
+          # /auth/login 只支持 POST，GET 会返回 405；因此只要服务能应答（<500）就视为已启动
           for i in $(seq 1 12); do
-            if curl -sf "http://${SERVER_IP}/api/v1/auth/login" > /dev/null 2>&1; then
-              echo "✅ 应用已就绪"
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 \
+              "http://${SERVER_IP}/api/v1/auth/login" || echo 000)
+            if [ "$code" != "000" ] && [ "$code" -lt 500 ]; then
+              echo "✅ 应用已就绪（HTTP ${code}）"
               exit 0
             fi
-            echo "  等待中... ($i/12)"
+            echo "  等待中... ($i/12, HTTP ${code})"
             sleep 5
           done
           echo "❌ 健康检查超时，请检查 journalctl -u polaris"

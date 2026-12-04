@@ -45,6 +45,18 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #017 · 2026-12-04 · CD 公钥被服务器拒绝：增加密钥指纹校验与明确失败模式
+
+- **你的要求**：按整理的方法配置后，scp 仍报 `Permission denied (publickey,password)`，自行修复。
+- **根因**：服务器拒绝了 CI 提供的公钥（随后退回密码认证，CI 无法交互因而失败）。常见原因是 GitHub Secret 里的私钥与服务器 `authorized_keys` 中的公钥不是同一对，或公钥写入被截断/带 CRLF。
+- **改动**：[.github/workflows/deploy.yml](../.github/workflows/deploy.yml)
+  - 新增「校验部署密钥已加载」步骤，打印 `ssh-add -l -E sha256` 指纹，便于和服务器 `authorized_keys` 指纹比对（不泄露私钥）。
+  - scp/ssh 增加 `BatchMode=yes`、`PreferredAuthentications=publickey`、`NumberOfPasswordPrompts=0`，公钥被拒时立即给出明确错误，不再反复重试密码。
+  - 健康检查修正：`/auth/login` 仅支持 POST，GET 返回 405 会被原 `-f` 判定失败；改为只要 HTTP 状态 < 500 即视为启动成功。
+- **影响范围**：仅部署工作流，**不影响应用运行行为**。
+- **如何验证**：本地 `ssh -i ./deploy_key -o BatchMode=yes root@<IP> "echo OK"` 应成功；CI 日志中密钥指纹应与服务器 `ssh-keygen -lf ~/.ssh/authorized_keys` 一致。
+- **遗留**：若指纹一致仍被拒，需排查服务器 sshd 配置（`PermitRootLogin`、`AllowUsers`）或 `authorized_keys` 权限。
+
 ### #016 · 2026-12-04 · CD 指纹校验步骤失败：改为容错并支持自定义 SSH 端口
 
 - **你的要求**：CD 在「指纹校验（防止 MITM）」步骤报 exit 1，自行修复。
