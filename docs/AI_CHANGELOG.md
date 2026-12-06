@@ -45,6 +45,14 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #024 · 2026-12-06 · 加固逐区域天气拉取的异常隔离，单点网络抖动不再中断整批与预警检测
+
+- **你的要求**：针对整点任务因和风接口 TLS 握手超时（`SocketTimeoutException: Read timed out`）导致整批拉取与后续预警检测停摆的问题，按方案 A 加固异常隔离。
+- **改动**：[WeatherDataServiceImpl.java](../src/main/java/com/example/java_weather_system/modules/weather/service/impl/WeatherDataServiceImpl.java) 的 `saveAllCurrentWeather` 逐区域循环，`catch (BusinessException)` 放宽为 `catch (Exception)`，并补 `log.error` 记录失败区域。**对运行时行为有影响**：单区域失败（含网络超时等非业务异常）只记 fail 不再逃出循环。
+- **影响范围**：仅天气拉取批处理。`QWeatherClient` 把网络异常包装为普通 `RuntimeException`，原实现只捕获 `BusinessException` 会让第一个超时区域的异常逃逸，导致其余区域全部跳过、且 `WeatherDataTask` 中后续的预警检测整轮不执行；修复后爆炸半径收缩到单区域缺一小时数据。CSV 上传的同类 `catch (BusinessException)` 是单请求清理回滚语义（会重新抛出），未改动。无接口契约变化，不需更新 API_CHANGELOG。
+- **如何验证**：① `mvnw compile` 通过；② 手动断网或模拟单区域异常时，日志应出现「区域【xxx】实时天气拉取失败」且其余区域成功数正常递增、预警检测照常执行；③ 正常情况功能不变。
+- **遗留**：本次未加重试与超时参数化（方案 B），网络长时间不可用时该区域仍会缺数据，等下个整点重试；若需更强健壮性可后续追加方案 B。
+
 ### #023 · 2026-12-06 · 预警处理闭环：四态状态机、静默自动关闭与管理员通知广播
 
 - **你的要求**：预警产生后缺少处理入口；需要广播给管理员处置；对已过期但无人处理的预警要能静默关闭。设计经指导书确认后编码（轮询通道 / 仅管理员 / 恢复+超时组合静默）。

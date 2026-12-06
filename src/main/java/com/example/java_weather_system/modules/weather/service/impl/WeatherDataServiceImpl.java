@@ -63,8 +63,12 @@ public class WeatherDataServiceImpl implements WeatherDataService {
             try {
                 saveCurrentWeather(region.getId());
                 success++;
-            } catch (BusinessException e) {
+            } catch (Exception e) {
+                // 单区域失败（含网络超时等非业务异常）只记失败、不抛出：
+                // 原实现只捕获 BusinessException，但 QWeatherClient 把网络超时包装成
+                // 普通 RuntimeException，会逃出循环导致其余区域全部跳过，且后续预警检测整轮不执行
                 fail++;
+                log.error("区域【{}】实时天气拉取失败: {}", region.getName(), e.getMessage(), e);
             }
             // 为避免API调用频率过高，每个区域间隔500ms
             try {
