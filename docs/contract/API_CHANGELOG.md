@@ -18,6 +18,42 @@
 
 ---
 
+### API-004 · 2026-12-06 · 预警处理闭环 + 管理员通知中心（5 个新接口，预警分页字段扩展）
+
+- **类型**：新增 + 修改（响应字段扩展，原字段保留）
+- **接口**（均由 WebConfig 统一加 `/api/v1` 前缀）：
+  - `POST /api/v1/alert-records/{id}/resolve` —— 管理员人工处理预警（**admin**）
+  - `GET  /api/v1/notifications/page` —— 我的通知分页（登录即可）
+  - `GET  /api/v1/notifications/unread-count` —— 我的未读数（登录即可，轮询用）
+  - `POST /api/v1/notifications/{id}/read` —— 单条已读（登录即可，幂等）
+  - `POST /api/v1/notifications/read-all` —— 全部已读（登录即可，返回标记条数）
+- **请求**：
+  - resolve 请求体可选：`{"remark":"已通知属地防汛办"}`，`remark` 最长 500 字；不带 body 也允许
+  - 通知分页参数：`pageNum/pageSize/isRead`（`isRead` 不传=全部，false=仅未读）
+  - 所有通知接口自动按当前登录用户隔离，**不要传 userId**
+- **响应**：
+  - 预警分页 `GET /alert-records/page` 每条新增 `status`（`PENDING/MANUAL_RESOLVED/AUTO_RESOLVED/EXPIRED`）、`statusLabel`（中文名）、`resolvedBy/resolvedAt/resolveRemark`；原 `isResolved` 保留，语义改为「非 PENDING 即 true」；查询参数新增可选 `status`，原 `isResolved` 筛选仍可用
+  - 未读数响应：`{"code":"00000","data":3}`
+  - 通知分页元素：`id/alertRecordId/title/content/alertLevel/isRead/readAt/createdAt`
+  - 新错误码：`60010` 预警记录不存在（404）、`60011` 预警已处理请勿重复操作、`60012` 通知不存在或不属于当前用户（404）
+- **兼容性**：兼容。旧字段不下架，旧前端不传新参数行为不变
+- **前端需要做什么**：
+  1. 预警列表增加「处理」按钮（仅 admin 可见），调 resolve，成功后刷新；重复处理按 60011 提示
+  2. 用 `statusLabel` 展示状态徽标，建议配色：PENDING 红、MANUAL_RESOLVED 蓝、AUTO_RESOLVED 灰、EXPIRED 黄灰
+  3. 顶栏做通知铃铛：每 30~60 秒调一次 `unread-count`，红点展示数字；下拉调 `notifications/page?isRead=false`；点击调单条已读并可跳转 `alertRecordId` 对应预警
+  4. 通知列表页支持全部已读按钮
+- **验证**：
+  ```bash
+  curl -X POST -H "Authorization: Bearer <admin-token>" -H "Content-Type: application/json" \
+       -d '{"remark":"测试处理"}' http://localhost:5000/api/v1/alert-records/1/resolve
+  curl -H "Authorization: Bearer <token>" http://localhost:5000/api/v1/notifications/unread-count
+  curl -H "Authorization: Bearer <token>" "http://localhost:5000/api/v1/notifications/page?pageNum=1&pageSize=10"
+  curl -X POST -H "Authorization: Bearer <token>" http://localhost:5000/api/v1/notifications/1/read
+  curl -X POST -H "Authorization: Bearer <token>" http://localhost:5000/api/v1/notifications/read-all
+  ```
+
+---
+
 ### API-003 · 2026-12-04 · 新增管理员手动触发：即时拉取天气 / 即时预警检测
 
 - **类型**：新增

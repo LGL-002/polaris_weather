@@ -67,7 +67,8 @@
 | CSV 导入 | `/api/v1/weather/csv` | 批量导入 |
 | 天气预报 | `/api/v1/weather-forecast` | 预报查询 |
 | 预警规则 | `/api/v1/admin/alert-rules` | 规则 CRUD + 启停 |
-| 预警记录 | `/api/v1/alert-records` | 分页、**手动检测** |
+| 预警记录 | `/api/v1/alert-records` | 分页、手动检测、**人工处理 resolve**（四态状态机，见 API-004） |
+| 预警通知 | `/api/v1/notifications` | 我的通知分页、未读数、单条/全部已读（前端轮询，见 API-004） |
 | 图层目录 | `/api/v1/layers` | 前端统一图层入口 |
 | 看板 | `/api/v1/dashboard`、`/api/v1/stats` | 首页聚合与统计 |
 

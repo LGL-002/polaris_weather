@@ -1,9 +1,13 @@
 package com.example.java_weather_system.modules.alert.task;
 
+import com.example.java_weather_system.config.AlertProperties;
 import com.example.java_weather_system.modules.alert.entity.AlertRecords;
 import com.example.java_weather_system.modules.alert.entity.AlertRule;
+import com.example.java_weather_system.modules.alert.enumClass.AlertStatus;
+import com.example.java_weather_system.modules.alert.service.AlertEvaluator;
 import com.example.java_weather_system.modules.alert.service.AlertRecordsService;
 import com.example.java_weather_system.modules.alert.service.AlertRuleService;
+import com.example.java_weather_system.modules.notification.service.AlertNotificationService;
 import com.example.java_weather_system.modules.region.entity.Region;
 import com.example.java_weather_system.modules.region.service.RegionService;
 import com.example.java_weather_system.modules.weather.entity.WeatherData;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -22,6 +27,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -30,15 +36,17 @@ import static org.mockito.Mockito.when;
 /**
  * {@link AlertRecordsTask} 单元测试。
  *
- * <p>覆盖三类历史上容易炸的场景：
+ * <p>覆盖历史上容易炸的场景：
  * <ol>
  *     <li><b>空值</b>：气象字段（温度/降水/风速）允许为空，旧实现直接
  *         {@code .doubleValue()} 会抛 NPE，把调度线程打断；</li>
- *     <li><b>重复告警</b>：持续超阈值时每小时生成一条，运营处理完之前会刷屏；</li>
- *     <li><b>异常兜底</b>：任务内部任何异常都不能抛给调度框架。</li>
+ *     <li><b>重复告警</b>：持续超阈值时每小时生成一条，待处理记录关闭前会刷屏；</li>
+ *     <li><b>异常兜底</b>：任务内部任何异常都不能抛给调度框架；</li>
+ *     <li><b>通知旁路</b>：预警产生后必须广播，且广播失败不影响预警主链路。</li>
  * </ol>
  *
  * <p>纯 Mockito 单元测试，不依赖数据库 / Docker，{@code mvn test} 一定跑得起来。
+ * AlertEvaluator 是无状态纯逻辑，用 Spy 包真实对象，避免重复造一套阈值 mock。
  */
 @ExtendWith(MockitoExtension.class)
 class AlertRecordsTaskTest {
@@ -51,6 +59,12 @@ class AlertRecordsTaskTest {
     private RegionService regionService;
     @Mock
     private WeatherDataService weatherDataService;
+    @Mock
+    private AlertNotificationService alertNotificationService;
+    @Spy
+    private AlertEvaluator alertEvaluator = new AlertEvaluator();
+    @Spy
+    private AlertProperties alertProperties = new AlertProperties();
 
     @InjectMocks
     private AlertRecordsTask task;
@@ -145,25 +159,27 @@ class AlertRecordsTaskTest {
     }
 
     // ------------------------------------------------------------------
-    // 2. 重复告警去重
+    // 2. 重复告警去重（四态状态机下按 PENDING 去重）
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("同区域同规则已有未解决记录 → 不重复生成")
-    void should_not_duplicate_when_unresolved_exists() {
+    @DisplayName("同区域同规则已有 PENDING 记录 → 不重复生成")
+    void should_not_duplicate_when_pending_exists() {
         givenSingleRegionWithData(temperatureRule(">", "35"), weatherData(new BigDecimal("38")));
-        when(alertRecordsService.existsUnresolved(REGION_ID, RULE_ID)).thenReturn(true);
+        when(alertRecordsService.existsPending(REGION_ID, RULE_ID)).thenReturn(true);
 
         task.detectAlert();
 
         verify(alertRecordsService, never()).save(any());
+        // 去重命中后不应再发广播
+        verify(alertNotificationService, never()).broadcast(any(), any(), any());
     }
 
     @Test
-    @DisplayName("未解决记录不存在 → 生成一条，触发值等于当前温度")
+    @DisplayName("PENDING 记录不存在 → 生成一条，状态为 PENDING 并触发广播")
     void should_create_record_when_triggered_and_not_duplicated() {
         givenSingleRegionWithData(temperatureRule(">", "35"), weatherData(new BigDecimal("38.5")));
-        when(alertRecordsService.existsUnresolved(REGION_ID, RULE_ID)).thenReturn(false);
+        when(alertRecordsService.existsPending(REGION_ID, RULE_ID)).thenReturn(false);
 
         task.detectAlert();
 
@@ -175,6 +191,9 @@ class AlertRecordsTaskTest {
         assertThat(saved.getWeatherDataId()).isEqualTo(100L);
         assertThat(saved.getTriggeredValue()).isEqualByComparingTo(new BigDecimal("38.5"));
         assertThat(saved.getIsResolved()).isFalse();
+        assertThat(saved.getStatus()).isEqualTo(AlertStatus.PENDING.getCode());
+        // 新预警必须广播给管理员
+        verify(alertNotificationService, times(1)).broadcast(any(), any(), any());
     }
 
     @Test
@@ -185,7 +204,7 @@ class AlertRecordsTaskTest {
         task.detectAlert();
 
         verify(alertRecordsService, never()).save(any());
-        verify(alertRecordsService, never()).existsUnresolved(any(), any());
+        verify(alertRecordsService, never()).existsPending(any(), any());
     }
 
     // ------------------------------------------------------------------
@@ -198,5 +217,18 @@ class AlertRecordsTaskTest {
         when(alertRuleService.listActiveRules()).thenThrow(new RuntimeException("数据库挂了"));
 
         assertThatCode(() -> task.detectAlert()).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("广播抛异常不影响预警主流程：记录已保存，异常不外溢")
+    void should_swallow_broadcast_exception() {
+        givenSingleRegionWithData(temperatureRule(">", "35"), weatherData(new BigDecimal("38.5")));
+        when(alertRecordsService.existsPending(REGION_ID, RULE_ID)).thenReturn(false);
+        doThrow(new RuntimeException("通知服务不可用"))
+                .when(alertNotificationService).broadcast(any(), any(), any());
+
+        assertThatCode(() -> task.detectAlert()).doesNotThrowAnyException();
+
+        verify(alertRecordsService, times(1)).save(any());
     }
 }

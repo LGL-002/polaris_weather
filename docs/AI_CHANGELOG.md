@@ -45,6 +45,24 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #023 · 2026-12-06 · 预警处理闭环：四态状态机、静默自动关闭与管理员通知广播
+
+- **你的要求**：预警产生后缺少处理入口；需要广播给管理员处置；对已过期但无人处理的预警要能静默关闭。设计经指导书确认后编码（轮询通道 / 仅管理员 / 恢复+超时组合静默）。
+- **改动**：
+  - DB 迁移 [db.changelog_master.sql](../src/main/resources/db/changelog/db.changelog_master.sql)：新增 changeset admin:14，`alert_records` 加 `status/resolved_by/resolved_at/resolve_remark` 四列 + CHECK 约束 + 状态索引 + 存量迁移；新建 `alert_notifications` 表与 `(user_id,is_read)` 复合索引。**对运行时行为有影响**：应用启动时 Liquibase 自动执行。
+  - 新增 [AlertStatus.java](../src/main/java/com/example/java_weather_system/modules/alert/enumClass/AlertStatus.java)（四态枚举）、[AlertEvaluator.java](../src/main/java/com/example/java_weather_system/modules/alert/service/AlertEvaluator.java)（告警/恢复共用判定器）、[AlertProperties.java](../src/main/java/com/example/java_weather_system/config/AlertProperties.java)（`app.alert.expire-hours=48`）。
+  - 改造 alert 模块：[AlertRecords.java](../src/main/java/com/example/java_weather_system/modules/alert/entity/AlertRecords.java)（补全构造器注解+四态字段）、[AlertRecordsServiceImpl.java](../src/main/java/com/example/java_weather_system/modules/alert/service/impl/AlertRecordsServiceImpl.java)（人工处理、恢复静默、超时静默、status 白名单过滤）、[AlertRecordsTask.java](../src/main/java/com/example/java_weather_system/modules/alert/task/AlertRecordsTask.java)（广播接线 + 新增半点 `@Scheduled` 清理任务）、[AlertRecordsController.java](../src/main/java/com/example/java_weather_system/modules/alert/controller/AlertRecordsController.java)（新增 resolve 接口）、DTO/Convert 同步扩展。
+  - 新增 notification 模块 8 文件（entity/mapper/2 DTO/convert/service+impl/controller），广播给 active 管理员，best-effort 投递。
+  - [ResultCode.java](../src/main/java/com/example/java_weather_system/common/exception/ResultCode.java) 追加 60010/60011/60012；[application.yaml](../src/main/resources/application.yaml) 加 `app.alert.expire-hours`。
+  - 测试 [AlertRecordsTaskTest.java](../src/test/java/com/example/java_weather_system/modules/alert/task/AlertRecordsTaskTest.java) 同步改造，新增广播成功/广播失败兜底两个用例（共 9 用例）。
+- **影响范围**：预警与通知链路。旧前端契约保持兼容（`isResolved` 改由 status 推导，原字段不下架）；新增 5 个接口；无新依赖、无 SecurityConfig 改动（新接口默认登录可达，resolve 限 admin）。
+- **如何验证**：
+  1. `.\mvnw.cmd compile` 与 `.\mvnw.cmd test -Dtest=AlertRecordsTaskTest` 均通过；
+  2. 启动应用确认 Liquibase 执行 admin:14 无报错，SQL 核对：`\d polaris_weather.alert_records`、`\d polaris_weather.alert_notifications`；
+  3. `POST /api/v1/alert-records/detect` 造预警 → `GET /api/v1/notifications/unread-count` 验证广播 → `POST /api/v1/alert-records/{id}/resolve` 人工处理，重复调用应返回 60011；
+  4. SQL 把一条 PENDING 记录 `created_at` 回退 49 小时，等半点任务或调 `expirePendingAlerts(48)` 验证 EXPIRED；构造回落数据验证 AUTO_RESOLVED。
+- **遗留**：①一期为前端轮询，SSE 实时推送留二期；②公众（普通 user）预警发布留二期；③生产部署需走 CD，部署前确认 changeset 14 在生产库可执行。
+
 ### #022 · 2026-12-04 · 回复前端协作通知，确认看板字段与 API-003 联调状态
 
 - **你的要求**：阅读前端投递的 `ISSUE-20261204-2026-frontend-agents-md-notice.md` 并处理。

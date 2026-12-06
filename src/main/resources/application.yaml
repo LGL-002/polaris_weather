@@ -65,6 +65,9 @@ qweather:
   weather-data: /weather/v1/current
 
 app:
+  # 预警模块参数：PENDING 预警超过该小时数未处理，半点定时任务静默置为 EXPIRED
+  alert:
+    expire-hours: 48
   upload:
     geojson-dir: ./data/geojson
     max-file-size: 10MB # 最大文件大小

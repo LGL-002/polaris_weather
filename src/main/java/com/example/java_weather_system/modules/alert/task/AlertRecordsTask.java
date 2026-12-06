@@ -1,19 +1,23 @@
 package com.example.java_weather_system.modules.alert.task;
 
+import com.example.java_weather_system.config.AlertProperties;
 import com.example.java_weather_system.modules.alert.entity.AlertRecords;
 import com.example.java_weather_system.modules.alert.entity.AlertRule;
-import com.example.java_weather_system.modules.region.entity.Region;
-import com.example.java_weather_system.modules.weather.entity.WeatherData;
+import com.example.java_weather_system.modules.alert.enumClass.AlertStatus;
+import com.example.java_weather_system.modules.alert.service.AlertEvaluator;
 import com.example.java_weather_system.modules.alert.service.AlertRecordsService;
 import com.example.java_weather_system.modules.alert.service.AlertRuleService;
+import com.example.java_weather_system.modules.notification.service.AlertNotificationService;
+import com.example.java_weather_system.modules.region.entity.Region;
 import com.example.java_weather_system.modules.region.service.RegionService;
+import com.example.java_weather_system.modules.weather.entity.WeatherData;
 import com.example.java_weather_system.modules.weather.service.WeatherDataService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.time.OffsetDateTime;
 import java.util.List;
 
 @Slf4j
@@ -27,6 +31,12 @@ public class AlertRecordsTask {
     private RegionService regionService;
     @Resource
     private WeatherDataService weatherDataService;
+    @Resource
+    private AlertEvaluator alertEvaluator;
+    @Resource
+    private AlertNotificationService alertNotificationService;
+    @Resource
+    private AlertProperties alertProperties;
 
 
 
@@ -48,6 +58,30 @@ public class AlertRecordsTask {
         }
         log.info("========== 预警检测定时任务结束，新增 {} 条 ==========", created);
         return created;
+    }
+
+    /**
+     * 半点清理任务：恢复静默 + 超时静默。
+     *
+     * <p>放在每小时第 30 分钟，与整点的天气拉取/预警检测错开，避免两个任务
+     * 同时争用数据库连接。两步相互独立，各自 try/catch，一步失败不影响另一步。
+     */
+    @Scheduled(cron = "0 30 * * * ?")
+    public void autoCloseStaleAlerts() {
+        log.info("===== 开始执行预警静默清理任务 =====");
+        try {
+            int recovered = alertRecordsService.autoResolveRecoveredAlerts();
+            log.info("恢复静默关闭 {} 条预警", recovered);
+        } catch (Exception e) {
+            log.error("恢复静默扫描失败", e);
+        }
+        try {
+            int expired = alertRecordsService.expirePendingAlerts(alertProperties.getExpireHours());
+            log.info("超时静默关闭 {} 条预警", expired);
+        } catch (Exception e) {
+            log.error("超时静默扫描失败", e);
+        }
+        log.info("===== 预警静默清理任务结束 =====");
     }
 
     private int doDetect() {
@@ -79,22 +113,24 @@ public class AlertRecordsTask {
                     continue; // 该区域尚无数据，跳过
                 }
 
-                // 根据规则的数据类型提取对应的字段值
-                Double currentValue = extractValueByDataType(latest, alertRule.getDataType());
+                // 根据规则的数据类型提取对应的字段值（判定逻辑统一走 AlertEvaluator，
+                // 与恢复静默共用同一套口径，避免触发与恢复判定不一致）
+                Double currentValue = alertEvaluator.extractValue(latest, alertRule.getDataType());
                 if (currentValue == null) {
                     continue;
                 }
 
                 // 判断是否触发警报
-                boolean trigger = compareValue(currentValue, alertRule.getOperator(), alertRule.getThreshold().doubleValue());
+                boolean trigger = alertEvaluator.matches(
+                        currentValue, alertRule.getOperator(), alertRule.getThreshold().doubleValue());
                 if (!trigger) {
                     continue;
                 }
 
-                // 去重：同区域 + 同规则已有未解决记录时不再重复生成，
-                // 否则持续超阈值会每小时刷一条，运营处理后（is_resolved=true）才会再次告警
-                if (alertRecordsService.existsUnresolved(region.getId(), alertRule.getId())) {
-                    log.debug("区域【{}】规则【{}】已有未解决预警，跳过", region.getName(), alertRule.getRuleName());
+                // 去重：同区域 + 同规则已有 PENDING 记录时不再重复生成，
+                // 否则持续超阈值会每小时刷一条；记录进入任何终态后才允许再次告警
+                if (alertRecordsService.existsPending(region.getId(), alertRule.getId())) {
+                    log.debug("区域【{}】规则【{}】已有待处理预警，跳过", region.getName(), alertRule.getRuleName());
                     continue;
                 }
 
@@ -103,51 +139,23 @@ public class AlertRecordsTask {
                         .weatherDataId(latest.getId())
                         .alertRuleId(alertRule.getId())
                         .triggeredValue(BigDecimal.valueOf(currentValue))
-                        .createdAt(OffsetDateTime.now())
+                        .status(AlertStatus.PENDING.getCode())
                         .isResolved(false)
                         .build();
                 alertRecordsService.save(record);
                 created++;
                 log.info("✅ 生成预警记录：区域【{}】，规则【{}】，触发值【{}】",
                         region.getName(), alertRule.getRuleName(), currentValue);
+
+                // 广播给全体 active 管理员。通知是旁路能力：失败只记日志，
+                // 不能因为一条通知写失败让整条预警检测链路报错
+                try {
+                    alertNotificationService.broadcast(record, region, alertRule);
+                } catch (Exception e) {
+                    log.error("预警广播失败，不影响预警主流程: recordId={}", record.getId(), e);
+                }
             }
         }
         return created;
-    }
-
-    //私有方法
-    /**
-     * 根据 dataType 从 WeatherDataEntity 中提取对应字段值。
-     *
-     * <p>每一项都要判空：气象数据字段允许为空（例如只测温度、不测降水的站点），
-     * 直接 {@code .doubleValue()} 会抛 NPE，把整个定时任务打断。
-     * 字段缺失时返回 null，由调用方跳过该区域。
-     */
-    private Double extractValueByDataType(WeatherData data, String dataType) {
-        if (dataType == null) {
-            return null;
-        }
-        BigDecimal value = switch (dataType) {
-            case "temperature" -> data.getTemperature();
-            case "precipitation" -> data.getPrecipitation();
-            case "wind_speed" -> data.getWindSpeed();
-            default -> null;
-        };
-        return value == null ? null : value.doubleValue();
-    }
-
-    /**
-     * 比较实际值与阈值（根据操作符）
-     */
-    private boolean compareValue(Double value, String operator, Double threshold) {
-        if (value == null) return false;
-        switch (operator) {
-            case ">":  return value > threshold;
-            case "<":  return value < threshold;
-            case ">=": return value >= threshold;
-            case "<=": return value <= threshold;
-            case "=":  return value.equals(threshold);
-            default:   return false;
-        }
     }
 }

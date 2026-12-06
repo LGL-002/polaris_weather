@@ -990,3 +990,107 @@ WHERE NOT EXISTS (SELECT 1 FROM alert_rules WHERE rule_name = '低温黄色预�
 INSERT INTO alert_rules (rule_name, data_type, operator, threshold, alert_level, description)
 SELECT '高温黄色预警', 'temperature', '>', 35.0, '黄色', '气温超过 35°C，请防范中暑与高温作业风险'
 WHERE NOT EXISTS (SELECT 1 FROM alert_rules WHERE rule_name = '高温黄色预警');
+
+--changeset admin:14 splitStatements:false endDelimiter:;
+--comment: 预警记录升级为四态状态机，并新建管理员预警通知表
+
+-- ============================================================
+-- 背景：原 alert_records 只有 is_resolved 布尔值，且没有任何置 true
+--  的入口，预警产生后永久挂起；同区域同规则的去重又依赖该布尔值，
+--  导致一次告警后即使天气恢复、再次恶化也永远不再告警。
+--
+-- 改造：
+--  1. 新增 status 四态状态机：
+--       PENDING          待处理
+--       MANUAL_RESOLVED  管理员人工处理
+--       AUTO_RESOLVED    实测值恢复，系统静默关闭
+--       EXPIRED          超过配置时长未处理，系统静默兜底关闭
+--  2. resolved_by / resolved_at / resolve_remark 记录处理痕迹，
+--     系统静默关闭时 resolved_by 留空，与人工操作可审计区分。
+--  3. is_resolved 列保留不删，兼容历史数据与旧前端契约；
+--     新代码全部改走 status，ResponseDTO 的 isResolved 由 status 推导。
+-- ============================================================
+
+-- 1. 新增四列（ADD COLUMN IF NOT EXISTS 保证 changeset 可重复执行）
+ALTER TABLE alert_records ADD COLUMN IF NOT EXISTS status         VARCHAR(20) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE alert_records ADD COLUMN IF NOT EXISTS resolved_by    BIGINT;
+ALTER TABLE alert_records ADD COLUMN IF NOT EXISTS resolved_at    TIMESTAMPTZ;
+ALTER TABLE alert_records ADD COLUMN IF NOT EXISTS resolve_remark VARCHAR(500);
+
+-- 2. 状态值 CHECK 约束（PG 不支持 ADD CONSTRAINT IF NOT EXISTS，用 DO 块判重）
+DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint WHERE conname = 'chk_alert_status'
+        ) THEN
+            ALTER TABLE alert_records
+                ADD CONSTRAINT chk_alert_status
+                    CHECK (status IN ('PENDING', 'MANUAL_RESOLVED', 'AUTO_RESOLVED', 'EXPIRED'));
+        END IF;
+    END $$;
+
+-- 3. 处理人外键：用户被删除时置空，保留预警处理痕迹而不是级联删掉预警
+DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint WHERE conname = 'fk_alert_resolved_by'
+        ) THEN
+            ALTER TABLE alert_records
+                ADD CONSTRAINT fk_alert_resolved_by
+                    FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL;
+        END IF;
+    END $$;
+
+-- 4. 存量迁移：历史已解决（is_resolved=true）的记录映射为人工处理；
+--    其余行随列默认值自动成为 PENDING。COALESCE 防止 resolved_at 为空。
+UPDATE alert_records
+SET status      = 'MANUAL_RESOLVED',
+    resolved_at = COALESCE(resolved_at, created_at)
+WHERE is_resolved = TRUE
+  AND status = 'PENDING';
+
+-- 5. 状态索引：静默扫描与待处理列表都按 status 过滤
+CREATE INDEX IF NOT EXISTS idx_alert_records_status ON alert_records(status);
+
+-- 6. 列注释
+COMMENT ON COLUMN alert_records.status         IS '处理状态：PENDING 待处理 / MANUAL_RESOLVED 人工处理 / AUTO_RESOLVED 恢复静默 / EXPIRED 超时静默';
+COMMENT ON COLUMN alert_records.resolved_by    IS '处理人 users.id；系统静默关闭时为空';
+COMMENT ON COLUMN alert_records.resolved_at    IS '处理时间；PENDING 状态为空';
+COMMENT ON COLUMN alert_records.resolve_remark IS '人工处理备注或系统自动关闭原因';
+
+-- ============================================================
+-- 管理员预警通知表
+-- 一期采用前端轮询（未读数 + 分页），不引入 WebSocket/SSE 依赖；
+-- 持久化通知是离线消息与已读状态的前提，任何推送通道都需要它。
+-- 广播粒度：一条预警 × 每个 active 管理员 = 一行，各自独立已读。
+-- ============================================================
+CREATE TABLE IF NOT EXISTS alert_notifications (
+                                                   id              BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+                                                   alert_record_id BIGINT NOT NULL,
+                                                   user_id         BIGINT NOT NULL,
+                                                   title           VARCHAR(200) NOT NULL,
+                                                   content         VARCHAR(1000) NOT NULL,
+                                                   alert_level     VARCHAR(20),
+                                                   is_read         BOOLEAN NOT NULL DEFAULT FALSE,
+                                                   read_at         TIMESTAMPTZ,
+                                                   created_at      TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                                                   CONSTRAINT fk_notification_alert_record
+                                                       FOREIGN KEY (alert_record_id) REFERENCES alert_records(id) ON DELETE CASCADE,
+                                                   CONSTRAINT fk_notification_user
+                                                       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                                                   CONSTRAINT chk_notification_alert_level
+                                                       CHECK (alert_level IN ('红色', '橙色', '黄色'))
+);
+
+-- 未读数查询走 (user_id, is_read) 复合索引，避免全表扫描
+CREATE INDEX IF NOT EXISTS idx_alert_notifications_user_read
+    ON alert_notifications(user_id, is_read);
+
+COMMENT ON TABLE  alert_notifications              IS '预警通知：预警产生时广播给全体 active 管理员，每人一条，独立已读';
+COMMENT ON COLUMN alert_notifications.alert_record_id IS '关联的预警记录，预警删除时通知级联删除';
+COMMENT ON COLUMN alert_notifications.user_id      IS '接收管理员 users.id';
+COMMENT ON COLUMN alert_notifications.title        IS '通知标题，服务端按模板组装，前端直接展示';
+COMMENT ON COLUMN alert_notifications.content      IS '通知正文，含区域、实测值、阈值与防范提示';
+COMMENT ON COLUMN alert_notifications.alert_level  IS '预警级别冗余（红色/橙色/黄色），前端标色免连表';
+COMMENT ON COLUMN alert_notifications.is_read      IS '已读标记';
+COMMENT ON COLUMN alert_notifications.read_at      IS '已读时间';
