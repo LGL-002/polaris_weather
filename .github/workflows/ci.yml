@@ -1,11 +1,11 @@
 name: CI - Build & Test
 
-# 触发条件：main 分支的 push 和所有 PR 到 main
+# 触发条件：main / develop 的 push，以及所有指向它们的 PR
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 # 并发控制：同一分支上的旧运行会被取消，节省资源
 concurrency:
