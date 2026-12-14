@@ -74,7 +74,8 @@
 | 应用配置 | `src/main/resources/application.yaml`（敏感值用环境变量占位） |
 | CI | `.github/workflows/ci.yml`（push/PR 到 main 编译 + 测试） |
 | CD | `.github/workflows/deploy.yml`（手动触发：打包 → scp → 重启 → 健康检查） |
-| 协作契约 | `docs/contract/`（API 契约、变更日志、前端投递箱） |
+
+> 前端契约文档不在本仓库保存：前端要接入新接口时，由项目负责人按需让 AI 生成一份说明并转发。
 
 ---
 
@@ -101,7 +102,7 @@
 | 改栅格发布流程 | `RasterUploadService` → `infrastructure/geoserver/GeoServerClient` |
 | 改空间查询 / 框选 | `AdminBoundaryMapper`（手写 SQL，注意两级过滤） |
 | 改鉴权 / 401 403 | `config/SecurityConfig` → `security/JwtAuthenticationFilter` → `security/handler/*` |
-| 新增接口 | 对应模块 `controller` → `service` → `DTO/command|response` → 同步更新 `docs/contract/API_CHANGELOG.md` |
+| 新增接口 | 对应模块 `controller` → `service` → `DTO/command|response`；前端要接入时由负责人决定是否生成接口说明 |
 | 改数据库结构 | `db.changelog_master.sql` 追加 changeset → 实体字段 → Mapper |
 | 查某次改动为什么发生 | `docs/AI_CHANGELOG.md`（按编号倒序） |
-| 查前端为什么报错 | `docs/contract/INBOX/` 对应 ISSUE 文件 |
+| 查前端为什么报错 | 找项目负责人要前端反馈原文（仓库不再保存 INBOX），再用 `controller` + `DTO` 对照 |

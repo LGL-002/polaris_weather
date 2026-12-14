@@ -89,7 +89,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
             // 3. 业务几何约束：边界只接受 Polygon / MultiPolygon
             // ======================================================
             if (!BOUNDARY_GEOM_TYPES.contains(metadata.getGeomType())) {
-                throw new BusinessException(ResultCode.UNSUPPORTED_GEOMETRY_TYPE,
+                throw BusinessException.withMessage(ResultCode.UNSUPPORTED_GEOMETRY_TYPE,
                         "行政边界必须是 Polygon 或 MultiPolygon，当前：" + metadata.getGeomType());
             }
 
@@ -113,7 +113,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
 
                 // 5.2 REJECT：拒绝
                 if (cmd.getMode() == UploadMode.REJECT) {
-                    throw new BusinessException(ResultCode.BOUNDARY_ALREADY_EXISTS,
+                    throw BusinessException.withMessage(ResultCode.BOUNDARY_ALREADY_EXISTS,
                             "该区域已存在边界（id=" + existing.getId()
                                     + "），如需替换请设置 mode=REPLACE");
                 }
@@ -393,7 +393,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         // 2.检查文件存在性（区分"记录没了"和"文件丢了"）
         String path = entity.getGeoJsonFilePath();
         if (!fileUploadService.exists(path)) {
-            throw new BusinessException(ResultCode.FILE_NOT_FOUND,
+            throw BusinessException.withMessageAndStatus(ResultCode.FILE_NOT_FOUND,
                     "边界文件已丢失，请联系管理员", HttpStatus.NOT_FOUND);
         }
 
@@ -419,11 +419,11 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
     public PageResponseDTO<AdminBoundaryResponseDTO> searchByBbox(AdminBoundarySpatialQueryDTO cmd){
         // ---------- 1. 跨字段校验 ----------
         if (cmd.getMaxLat() <= cmd.getMinLat()) {
-            throw new BusinessException(ResultCode.PARAM_ERROR,
+            throw BusinessException.withMessage(ResultCode.PARAM_ERROR,
                     "MinLat必须小于MaxLat");
         }
         if (cmd.getMaxLon() <= cmd.getMinLon()) {
-            throw new BusinessException(ResultCode.PARAM_ERROR,
+            throw BusinessException.withMessage(ResultCode.PARAM_ERROR,
                     "MinLon必须小于MaxLon");
         }
         // ---------- 2. 分页 + 两级过滤 SQL ----------
@@ -511,7 +511,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         Map<String, Object> row = adminBoundaryMapper.calculateAreaWithValidity(id);
         if (row == null || row.get("aream2") == null) {
             log.warn("边界几何为空，无法计算面积: id={}", id);
-            throw new BusinessException(ResultCode.FILE_NOT_FOUND,
+            throw BusinessException.withMessageAndStatus(ResultCode.FILE_NOT_FOUND,
                     "边界几何数据缺失，请重新上传",HttpStatus.NOT_FOUND);
         }
 
@@ -547,7 +547,7 @@ public class AdminBoundaryServiceImpl implements AdminBoundaryService {
         Map<String, Object> result = adminBoundaryMapper.validateGeometry(id);
         if (result == null || result.get("valid") == null) {
             log.warn("边界几何为空，无法校验: id={}", id);
-            throw new BusinessException(ResultCode.FILE_NOT_FOUND,
+            throw BusinessException.withMessageAndStatus(ResultCode.FILE_NOT_FOUND,
                     "边界几何数据缺失，请重新上传",HttpStatus.NOT_FOUND);
         }
 

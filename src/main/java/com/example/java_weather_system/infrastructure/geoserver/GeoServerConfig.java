@@ -25,8 +25,13 @@ public class GeoServerConfig {
     /** 管理员用户名 */
     private String user = "admin";
 
-    /** 管理员密码 */
-    private String password = "geoserver";
+    /**
+     * 管理员密码。
+     *
+     * <p>不设任何默认值：密码只能由 {@code app.geoserver.password}（即环境变量
+     * ${GeoServer}）注入，避免把可用凭据写死在源码里随仓库公开。
+     */
+    private String password = "";
 
     /** 默认 workspace（项目专属命名空间） */
     private String workspace = "polaris";
