@@ -192,10 +192,16 @@ public class RegionServiceImpl extends ServiceImpl<RegionMapper, Region> impleme
     //获取所有地区列表
     @Override
     public List<Region> list() {
-        return regionMapper.selectList(null);
+        // 必须过滤软删：定时任务会遍历该列表，已删除区域不应再被拉取天气/生成预警
+        return regionMapper.selectList(new LambdaQueryWrapper<Region>()
+                .eq(Region::isDeleted, false));
     }
+
     @Override
     public Region getRegionById(Long id) {
-        return regionMapper.selectById(id);
+        // selectById 无法附加软删条件，改为条件查询；已删除区域视为不存在
+        return regionMapper.selectOne(new LambdaQueryWrapper<Region>()
+                .eq(Region::getId, id)
+                .eq(Region::isDeleted, false));
     }
 }

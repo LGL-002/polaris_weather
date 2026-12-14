@@ -94,11 +94,14 @@ public interface StatsMapper {
 
     /**
      * 预警总数和未处理数（一次查询，用 FILTER 过滤）。
+     *
+     * <p>未处理按四态状态机的唯一活跃态 {@code PENDING} 统计；
+     * 旧列 {@code is_resolved} 已不再写入，不能再用它判断。
      */
     @Select("""
         SELECT
             COUNT(*)                                  AS total,
-            COUNT(*) FILTER (WHERE is_resolved = false) AS unresolved
+            COUNT(*) FILTER (WHERE status = 'PENDING') AS unresolved
         FROM alert_records
         WHERE created_at BETWEEN #{from} AND #{to}
     """)

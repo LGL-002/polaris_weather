@@ -103,10 +103,15 @@ public class AuthServiceImpl implements AuthService {
     public AuthLoginResponseDTO.UserDetailResponseDTO getUserInfo(Long userId) {
         //1.查询用户
         User user = userMapper.selectById(userId);
-        if (user == null) {
+        // 2. 软删过滤：已删除用户的 token 不应继续有效
+        if (user == null || user.isDeleted()) {
             throw new BusinessException(ResultCode.USER_NOT_EXIST, HttpStatus.NOT_FOUND);
         }
-        //2.转换用户信息
+        // 3. 状态校验：被锁定/禁用的账号即使 token 未过期也不能继续访问
+        if (!"ACTIVE".equals(user.getStatus())) {
+            throw new BusinessException(ResultCode.ACCOUNT_DISABLED);
+        }
+        //4.转换用户信息
         return UserConvert.entityToDetailResponse(user);
     }
 

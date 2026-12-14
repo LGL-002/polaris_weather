@@ -3,7 +3,6 @@ package com.example.java_weather_system.modules.raster.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.example.java_weather_system.common.exception.BusinessException;
 import com.example.java_weather_system.common.exception.ResultCode;
-import com.example.java_weather_system.infrastructure.filehandler.FileMetadata;
 import com.example.java_weather_system.infrastructure.filehandler.FileUploadService;
 import com.example.java_weather_system.infrastructure.geoserver.GeoServerClient;
 import com.example.java_weather_system.infrastructure.geoserver.GeoServerConfig;
@@ -22,9 +21,11 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
@@ -78,12 +79,14 @@ public class RasterUploadServiceImpl implements RasterUploadService {
     @Resource
     private LayerMetadataService layerMetadataService;
 
+    @Resource
+    private PlatformTransactionManager transactionManager;
+
     // ==========================================================
     // 上传主流程
     // ==========================================================
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public RasterUploadResponseDTO upload(MultipartFile file,
                                         RasterUploadCommandDTO cmd) {
         // ---------- 1. 校验区域 ----------
@@ -92,72 +95,102 @@ public class RasterUploadServiceImpl implements RasterUploadService {
             throw new BusinessException(ResultCode.REGION_NOT_FOUND, HttpStatus.NOT_FOUND);
         }
 
-        // ---------- 2. 通用上传（校验 + 落盘） ----------
+        // ---------- 2. 通用上传（校验 + 落盘），事务外 ----------
         FileUploadService.UploadResult result =
                 fileUploadService.upload(file, "raster/" + cmd.getRegionId(),"geotiff");
         String storedPath = result.getStoredFile().getPath();
-        FileMetadata metadata = result.getMetadata();
 
-        // 从落盘后开始，任何异常都要清理
+        // 事务模板：只包 DB 写；文件与 GeoServer 调用一律在事务外（铁律 5.2）
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        String workspace = geoServerConfig.getWorkspace();
+        // 失败清理时需要这两个值，提前声明
+        String storeName = null;
+        Long rasterId = null;
+
         try {
-            // ---------- 3. 幂等：同区域同类型已 PUBLISHED 则拒绝 ----------
-            if (existsPublished(cmd.getRegionId(), cmd.getDataType())) {
-                throw new BusinessException(ResultCode.PARAM_ERROR,
-                        "该区域已存在 " + cmd.getDataType() + " 类型的栅格数据，请先删除");
-            }
+            // ---------- 3. 幂等校验 + 落库 PENDING（独立事务，先提交才能失败后改状态） ----------
+            final String pathForInsert = storedPath;
+            rasterId = transactionTemplate.execute(status -> {
+                if (existsPublished(cmd.getRegionId(), cmd.getDataType())) {
+                    throw BusinessException.withMessage(ResultCode.PARAM_ERROR,
+                            "该区域已存在 " + cmd.getDataType() + " 类型的栅格数据，请先删除");
+                }
+                RasterData entity = RasterData.builder()
+                        .regionId(cmd.getRegionId())
+                        .dataType(cmd.getDataType())
+                        .name(cmd.getName())
+                        .filePath(pathForInsert)
+                        .fileHash(result.getStoredFile().getHash())
+                        .uploadedBy(getCurrentUserId())
+                        .status("PENDING")
+                        .build();
+                rasterDataMapper.insert(entity);
+                return entity.getId();
+            });
 
-            // ---------- 4. 落库 PENDING ----------
-            RasterData entity = RasterData.builder()
-                    .regionId(cmd.getRegionId())
-                    .dataType(cmd.getDataType())
-                    .name(cmd.getName())
-                    .filePath(storedPath)
-                    .fileHash(result.getStoredFile().getHash())
-                    .uploadedBy(getCurrentUserId())
-                    .status("PENDING")
-                    .build();
-            rasterDataMapper.insert(entity);
-
+            final Long currentId = rasterId;
             log.info("栅格记录已创建: id={}, name={}, dataType={}, status=PENDING",
-                    entity.getId(), cmd.getName(), cmd.getDataType());
+                    currentId, cmd.getName(), cmd.getDataType());
 
-            // ---------- 5. 调用 GeoServer 上传 + 发布 ----------
-            entity.setStatus("PROCESSING");
-            rasterDataMapper.updateById(entity);
+            // ---------- 4. 标记 PROCESSING（独立事务） ----------
+            storeName = "raster_" + currentId;
+            final String currentStoreName = storeName;
+            transactionTemplate.executeWithoutResult(status ->
+                    rasterDataMapper.updateStatus(currentId, "PROCESSING", null));
 
-            String workspace = geoServerConfig.getWorkspace();
-            // storeName / layerName 用 id 保证唯一
-            String storeName = "raster_" + entity.getId();
-            String layerName = "raster_" + entity.getId();
-
+            // ---------- 5. 调用 GeoServer 上传 + 发布（事务外） ----------
             byte[] fileContent = fileUploadService.load(storedPath);
-            geoServerClient.uploadCoverageStore(workspace, storeName, fileContent);
+            geoServerClient.uploadCoverageStore(workspace, currentStoreName, fileContent);
 
             // 设置可读的title(GeoServer 后台显示用)
-            geoServerClient.updateCoverageTitle(workspace,storeName,storeName,cmd.getName());
+            geoServerClient.updateCoverageTitle(workspace, currentStoreName, currentStoreName, cmd.getName());
 
-            // ---------- 6. 从 GeoServer 查询元数据 ----------
+            // ---------- 6. 从 GeoServer 查询元数据（事务外） ----------
             Map<String, Object> coverageInfo =
-                    geoServerClient.getCoverageInfo(workspace, storeName, storeName);
-            fillMetadata(entity, coverageInfo, workspace, storeName, layerName);
+                    geoServerClient.getCoverageInfo(workspace, currentStoreName, currentStoreName);
 
-            // ---------- 7. 更新为 PUBLISHED ----------
-            entity.setStatus("PUBLISHED");
-            rasterDataMapper.updateById(entity);
+            // ---------- 7. 回填元数据 + PUBLISHED + 登记图层（同一事务） ----------
+            RasterData published = transactionTemplate.execute(status -> {
+                RasterData entity = rasterDataMapper.selectById(currentId);
+                if (entity == null || Boolean.TRUE.equals(entity.getIsDeleted())) {
+                    throw new BusinessException(ResultCode.RASTER_NOT_FOUND, HttpStatus.NOT_FOUND);
+                }
+                fillMetadata(entity, coverageInfo, workspace, currentStoreName, currentStoreName);
+                entity.setStatus("PUBLISHED");
+                rasterDataMapper.updateById(entity);
+                layerMetadataService.registerRasterLayer(entity);
+                return entity;
+            });
 
-            log.info("栅格发布成功: id={}, layer={}:{}", entity.getId(), workspace, layerName);
-
-            // ---------- 8. 登记到图层目录 ----------
-            layerMetadataService.registerRasterLayer(entity);
-
-            return RasterConvert.toUploadResult(entity);
+            log.info("栅格发布成功: id={}, layer={}:{}", currentId, workspace, currentStoreName);
+            return RasterConvert.toUploadResult(published);
 
         } catch (Exception e) {
-            // ---------- 失败处理 ----------
-            log.error("栅格上传失败，清理已落盘文件: {}", storedPath, e);
+            // ---------- 失败处理：外部资源与状态都要在独立事务/事务外收拾 ----------
+            log.error("栅格上传失败: rasterId={}, path={}", rasterId, storedPath, e);
 
-            // 更新 DB 状态（如果在事务内，此处会被回滚，所以用独立事务更好；
-            // 最简版：记录日志即可，状态由回滚后的 PENDING 兜底）
+            // 7.1 独立事务把状态置为 FAILED（PENDING 插入本身失败时 rasterId 为空，跳过）
+            if (rasterId != null) {
+                final Long failedId = rasterId;
+                try {
+                    transactionTemplate.executeWithoutResult(status ->
+                            rasterDataMapper.updateStatus(failedId, "FAILED", e.getMessage()));
+                } catch (Exception ex) {
+                    log.warn("更新栅格状态为 FAILED 失败: id={}", failedId, ex);
+                }
+            }
+
+            // 7.2 尽力删除 GeoServer 上可能已创建的 CoverageStore（404 视为成功）
+            if (storeName != null) {
+                try {
+                    geoServerClient.deleteCoverageStore(workspace, storeName);
+                } catch (Exception ex) {
+                    log.warn("GeoServer 残留图层清理失败，需人工处理: {}/{}",
+                            workspace, storeName, ex);
+                }
+            }
+
+            // 7.3 清理已落盘文件
             safeDeleteFile(storedPath);
 
             throw e;
