@@ -3,7 +3,7 @@
 ===/<repository>/===
 .gitattributes[FV2T]: F:声明换行策略：mvnw 用 LF、*.cmd 用 CRLF，保证跨平台脚本可执行。 | R:code:mvnw, code:mvnw.cmd | A:无 | S:IDE 自动换行转换会破坏该约定。
 .gitignore[FV4T]: F:忽略构建产物、IDE 配置、日志、运行期 data/、本地敏感配置与 AOCI 运行账本 .aoci/。 | R:code:.gitattributes, code:aoci.txt | A:data/, application-local.yml, .aoci/ | S:data/ 整体忽略但保留 .gitkeep；密钥必须放 local 命名文件才不会被追踪；.aoci/ 仅本地生成不入库。
-AGENTS.md[SV8S]: F:跨工具协作入口：指向 project_rules.md，内嵌协作分档、核心约束速览与变更审计规则，并含 AOCI 托管的仓库认知区块。 | R:code:.trae/rules/project_rules.md, code:aoci.txt, code:docs/AI_CHANGELOG.md | A:协作分档, 核心约束速览, 变更审计 | S:产生文件写入的任务必须向 docs/AI_CHANGELOG.md 追加记录；aoci:begin/end 区块由 AOCI 维护勿手改；规则变更应写 project_rules.md。
+AGENTS.md[SV8S]: F:跨工具协作入口：指向 project_rules.md，内嵌协作分档、核心约束速览（含分支与发布）、变更审计规则，并含 AOCI 托管的仓库认知区块。 | R:code:.trae/rules/project_rules.md, code:aoci.txt, code:docs/AI_CHANGELOG.md | A:协作分档, 核心约束速览, 变更审计, 分支与发布 | S:产生文件写入的任务必须向 docs/AI_CHANGELOG.md 追加记录；aoci:begin/end 区块由 AOCI 维护勿手改；规则变更写 project_rules.md，分支细节见其第 14 节。
 deploy-backend.sh[OV5T]: F:部署脚本：mvnw 打包 → scp 上传 JAR 至 /opt/polaris/app.jar → ssh systemctl restart polaris。 | R:code:mvnw, code:pom.xml | A:SERVER_IP, SERVER_USER, LOCAL_JAR_PATH | S:主机改由环境变量注入，未导出 SERVER_IP 时脚本以参数展开报错退出；SERVER_USER 缺省 root；改端口须同步 systemd。
 mvnw[XV3M]: F:Apache Maven Wrapper 3.3.4 的 Unix 启动脚本，按 properties 下载并执行固定版本 Maven。 | R:code:.mvn/wrapper/maven-wrapper.properties | A:无 | S:必须保持 LF 换行，否则 Linux 下无法执行。
 mvnw.cmd[XV3M]: F:Maven Wrapper 的 Windows 批处理启动脚本，定位/下载 Maven 并转发参数。 | R:code:.mvn/wrapper/maven-wrapper.properties | A:无 | S:必须保持 CRLF，删除会导致 Windows 构建失败。
@@ -13,7 +13,7 @@ pom.xml[FV9S]: F:Maven 构建描述：Spring Boot 3.3.4 父 POM、Java 17，锁�
 maven-wrapper.properties[RV3T]: F:Maven Wrapper 配置：锁定 Maven 3.9.16，distributionType=only-script。 | R:code:mvnw, code:mvnw.cmd | A:distributionUrl, wrapperVersion | S:only-script 不携带 wrapper jar，首次构建需联网。
 
 ===/<repository>/.trae/rules/===
-project_rules.md[SC9L]: F:项目宪法：技术栈锁定、包职责、代码规范、架构铁律、PostGIS/Liquibase/API/错误码/部署约定、禁止清单与技术债。 | R:code:AGENTS.md, code:pom.xml, code:src/main/resources/db/changelog/db.changelog_master.sql | A:架构铁律, 禁止清单, 协作分档, 已知技术债 | S:优先级高于 AI 默认行为：改代码前须给指导书并获授权；技术栈锁定，不得擅自升级依赖、新增框架或修改已执行 changeset；自定义文案只能用 BusinessException.withMessage。
+project_rules.md[SC9L]: F:项目宪法：技术栈锁定、包职责、代码规范、架构铁律、PostGIS/Liquibase/API/错误码/部署约定、Git 分支与发布、禁止清单与技术债。 | R:code:AGENTS.md, code:pom.xml, code:src/main/resources/db/changelog/db.changelog_master.sql | A:架构铁律, 禁止清单, 协作分档, 已知技术债, 分支与发布 | S:优先级高于 AI 默认行为：改代码前须给指导书并获授权；技术栈锁定；改动必须走临时分支 + Squash PR，禁止直推 main/develop（第 14 节）；自定义文案只能用 BusinessException.withMessage。
 
 ===/<repository>/src/main/java/com/example/java_weather_system/===
 JavaWeatherSystemApplication.java[EG8T]: F:Spring Boot 启动类，启用 @EnableScheduling 定时调度；Mapper 扫描已移交 MybatisPlusConfig。 | R:code:src/main/java/com/example/java_weather_system/config/MybatisPlusConfig.java | A:main, @EnableScheduling | S:启动类不再声明 @MapperScan，使 @WebMvcTest 切片不会连带注册 Mapper；新增 Mapper 仍必须位于 *.mapper 包。
