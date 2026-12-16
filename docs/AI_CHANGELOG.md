@@ -45,6 +45,16 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #032 · 2026-12-16 · 部署改为 tag 触发，准备 v1.0.0 发布
+
+- **你的要求**：修改 deploy.yml，并创建 v1.0.0 的 release PR。
+- **改动**：
+  - `.github/workflows/deploy.yml`：触发方式由 `workflow_dispatch`（带 `skip_tests` 选项）改为 `push: tags: ['v*']`；构建步骤固定 `./mvnw clean package -DskipITs`，删除手动输入分支。
+  - 部署配置经 `chore/deploy-tag-trigger` 分支 PR 合入 develop，再随发布 PR 进入 main。
+- **影响范围**：只有推送 `v*` 标签才触发部署；Actions 页面不再提供 Run workflow，重跑用 Re-run all jobs；手动部署能力移除。
+- **如何验证**：`gh workflow view "CD - 后端部署"` 确认触发器为 tag push；首次真实发布时在 Actions 观察 CD 运行。
+- **遗留**：`v1.0.0` 标签尚未推送，线上不会部署；推送标签即触发生产部署，需单独确认。
+
 ### #031 · 2026-12-14 · 在规则文件中固化 Git 分支与发布流程
 
 - **你的要求**：补上分支规范文档。

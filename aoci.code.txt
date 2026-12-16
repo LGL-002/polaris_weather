@@ -430,7 +430,7 @@ TESTING.md[SG6S]: F:测试运行指南：mvnw 命令速查、单元/切片/Testc
 
 ===/<repository>/.github/workflows/===
 ci.yml[FV6T]: F:GitHub Actions 持续集成：main/develop 的 push 与 PR 用 JDK 17 执行 ./mvnw clean verify -DskipITs，并上传 surefire 报告。 | R:code:pom.xml | A:build-and-test, actions/setup-java, maven 缓存, -DskipITs, test-report | S:集成测试需要真实 PostGIS 容器，CI 用 -DskipITs 跳过；报告 artifact 保留 7 天；改 job 名必须同步两个规则集的必需检查。
-deploy.yml[FV8S]: F:GitHub Actions 手动触发的后端部署：打包 JAR、SSH 上传到 /opt/polaris、原子替换后重启 systemd polaris 并做健康检查。 | R:code:pom.xml | A:workflow_dispatch, webfactory/ssh-agent, scp, systemctl restart polaris, 健康检查 | S:仅手动触发避免误部署；先传 app.jar.new 再 mv 原子替换，scp 中断不影响旧进程；健康检查用 GET /auth/login 返回 <500 判定已启动（该接口仅 POST，405 属正常）。
+deploy.yml[FV8S]: F:GitHub Actions 后端部署：推送 v* 标签后打包 JAR、SSH 上传到 /opt/polaris、原子替换并重启 systemd polaris，最后做健康检查。 | R:code:pom.xml | A:tag push (v*), webfactory/ssh-agent, scp, systemctl restart polaris, 健康检查 | S:tag 即上线锚点，只在 main 合并发布 PR 后打；先传 app.jar.new 再 mv 原子替换，scp 中断不影响旧进程；健康检查用 GET /auth/login 返回 <500 判定已启动（该接口仅 POST，405 属正常）。
 
 ===/<repository>/src/main/java/com/example/java_weather_system/modules/alert/enumClass/===
 AlertStatus.java[DD6T]: F:预警记录四态状态机枚举：PENDING/MANUAL_RESOLVED/AUTO_RESOLVED/EXPIRED，含 code、中文标签与静态判定。 | R:code:src/main/java/com/example/java_weather_system/modules/alert/entity/AlertRecords.java, code:src/main/java/com/example/java_weather_system/modules/alert/service/impl/AlertRecordsServiceImpl.java | A:isValidCode, isResolved, labelOf, code, label | S:code 必须与 DB CHECK chk_alert_status 完全一致；终态间不可互转；isResolved 把非 PENDING 视为已关闭以兼容旧前端。
