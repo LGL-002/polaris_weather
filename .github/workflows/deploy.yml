@@ -1,18 +1,11 @@
 name: CD - 后端部署
 
-# 仅手动触发（避免误操作覆盖线上）
-# 在 GitHub → Actions → "CD - 后端部署" → Run workflow 执行
+# 触发条件：推送 v* 标签（tag 即上线锚点，只在 main 合并发布 PR 后打标签）
+# 重新部署：GitHub → Actions → 选中该次运行 → Re-run all jobs
 on:
-  workflow_dispatch:
-    inputs:
-      skip_tests:
-        description: '跳过测试（快速部署）'
-        required: false
-        default: 'false'
-        type: choice
-        options:
-          - 'false'
-          - 'true'
+  push:
+    tags:
+      - 'v*'
 
 jobs:
   deploy:
@@ -34,12 +27,8 @@ jobs:
         run: chmod +x ./mvnw
 
       - name: 构建 JAR
-        run: |
-          if [ "${{ github.event.inputs.skip_tests }}" = "true" ]; then
-            ./mvnw clean package -DskipTests
-          else
-            ./mvnw clean package -DskipITs
-          fi
+        # 单元测试已由发布 PR 的 CI 把关，这里只打包，跳过依赖真实 PostGIS 的集成测试
+        run: ./mvnw clean package -DskipITs
 
       - name: 打印 JAR 包信息
         run: ls -lh target/*.jar
