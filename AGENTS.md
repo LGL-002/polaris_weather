@@ -17,6 +17,7 @@
 ## 核心约束速览
 
 - **协作流程**：先给指导书（改哪些文件、为什么、影响范围、如何验证）→ 用户授权 → 才写代码。大改动先给 A/B 方案。
+- **分支与发布**：`main` 只收发布/热修 PR，`develop` 是开发基线；改动一律从 develop 拉临时分支，Squash PR 合入，禁止直推（详见规则第 14 节）。
 - **技术栈锁定**：Spring Boot 3.3.4 + Java 17 + MyBatis-Plus 3.5.7 + PostgreSQL/PostGIS + Liquibase + auth0 java-jwt 4.4.0 + Hutool + JTS + Caffeine。不得擅自升级或新增依赖（无 Swagger/Actuator/Redis/Bucket4j）。
 - **架构**：控制平面（Spring Boot）/ 数据平面（PostGIS 矢量 + GeoServer 栅格）分离；前端是独立工程，本仓库只提供接口契约，前端统一调 `GET /layers`。
 - **端口**：由配置决定。本地默认 `server.port=5000`、GeoServer `8080`；

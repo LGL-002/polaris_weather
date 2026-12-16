@@ -45,6 +45,103 @@ git diff --stat               # 只看每个文件改了多少行
 
 ## 三、变更记录（最新在上）
 
+### #032 · 2026-12-16 · 部署改为 tag 触发，准备 v1.0.0 发布
+
+- **你的要求**：修改 deploy.yml，并创建 v1.0.0 的 release PR。
+- **改动**：
+  - `.github/workflows/deploy.yml`：触发方式由 `workflow_dispatch`（带 `skip_tests` 选项）改为 `push: tags: ['v*']`；构建步骤固定 `./mvnw clean package -DskipITs`，删除手动输入分支。
+  - 部署配置经 `chore/deploy-tag-trigger` 分支 PR 合入 develop，再随发布 PR 进入 main。
+- **影响范围**：只有推送 `v*` 标签才触发部署；Actions 页面不再提供 Run workflow，重跑用 Re-run all jobs；手动部署能力移除。
+- **如何验证**：`gh workflow view "CD - 后端部署"` 确认触发器为 tag push；首次真实发布时在 Actions 观察 CD 运行。
+- **遗留**：`v1.0.0` 标签尚未推送，线上不会部署；推送标签即触发生产部署，需单独确认。
+
+### #031 · 2026-12-14 · 在规则文件中固化 Git 分支与发布流程
+
+- **你的要求**：补上分支规范文档。
+- **改动**：
+  - `.trae/rules/project_rules.md` 新增第 14 节「Git 分支与发布」：`main`/`develop` 职责、临时分支命名、Squash 合并、禁止直推/强推/删除、必需状态检查、批准数、tag 发布、hotfix 回合 develop、Agent 行为。
+  - `AGENTS.md` 的「核心约束速览」新增一条「分支与发布」，指向规则第 14 节。
+  - 不新建独立文档，避免仓库再次膨胀。
+- **影响范围**：仅规范文本，无运行时影响；后续人与 AI 均按该节执行。
+- **如何验证**：查看规则文件第 14 节；`git log --oneline -1` 见本分支提交。
+- **遗留**：`deploy.yml` 仍为手动触发；`v1.0.0` 尚未发布。
+
+### #030 · 2026-12-14 · 启用 develop 分支并将 CI 触发扩展到 develop
+
+- **你的要求**：建 develop 分支并同步 CI 配置。
+- **改动**：
+  - 远程 `develop` 已存在且与 main 同点（`c2749d0`），本次未重建；本地建立跟踪分支，已同步到合并后提交 `4ad9755`。
+  - `.github/workflows/ci.yml`：`push` 与 `pull_request` 触发分支由 `[main]` 扩展为 `[main, develop]`，经 PR #1（Squash）合入 develop。
+  - 规则集 `protect-develop` 增加必需状态检查 `编译 + 单元测试`（严格模式），与 `protect-main` 完全对齐。
+- **影响范围**：develop 的 push/PR 现在都会跑 CI，且必须 CI 通过才能合并；main 不受影响。
+- **如何验证**：`gh run list` 可见 develop 的 push 与 PR 运行；`gh api repos/LGL-002/polaris_weather/rules/branches/develop` 返回 5 条规则。
+- **遗留**：main 工作区未提交的改动仍未落到 develop；`deploy.yml` 仍为手动触发。
+
+### #029 · 2026-12-14 · 安装 gh、仓库转 public 并启用 main/develop 分支规则集
+
+- **你的要求**：安装 gh 工具，配置分支保护，并给出详细配置信息与原因。
+- **改动**：
+  - 本机安装 GitHub CLI 2.106.1 并以 `LGL-002` 完成 OAuth 登录（仅本机环境，不入仓库）。
+  - GitHub 仓库 `LGL-002/polaris_weather` 由 private 改为 **public**；合并策略改为**仅 Squash**，开启合并后自动删除头分支、PR 分支可 Update branch。
+  - 创建规则集 `protect-main`：deletion、non_fast_forward、required_linear_history、pull_request（0 批准、必须解决评论、关闭“非本人提交额外批准”）、required_status_checks（`编译 + 单元测试`，要求基于最新 main）、无 bypass。
+  - 创建规则集 `protect-develop`：同上但不含状态检查（CI 尚未监听 develop，避免 PR 永久等待）。
+  - `GeoServerConfig.java`：`password` 默认值由 `"geoserver"` 改为空串，只允许环境变量注入；已编译通过。
+- **影响范围**：公开后代码与全部提交历史对外可见；`main` 不再允许直推，必须 PR + CI；工作区改动仍未提交。
+- **如何验证**：`gh api repos/LGL-002/polaris_weather/rules/branches/main` 返回 5 条规则；`gh api repos/LGL-002/polaris_weather` 显示 `visibility=public`、`allow_squash_merge=true`、`allow_merge_commit=false`。
+- **遗留**：`develop` 尚未创建；`ci.yml` 未监听 develop，develop 规则集暂不要求状态检查；历史提交中仍存在 `geoserver` 默认串，随下次推送移除。
+
+### #028 · 2026-12-14 · 移除 docs/contract 前端协作文档，沟通改由负责人中转并按需生成
+
+- **你的要求**：`docs/contract` 放前后端通信信息导致仓库臃肿，剔除这些文件；给前端一份通知让其同步剔除；以后沟通由你负责，大功能时先问你是否生成前端文档。
+- **改动**：
+  - 删除 `docs/contract/` 全部 6 个文件：`API_CONTRACT.md`、`API_CHANGELOG.md`、`FRONTEND_AGENTS_GUIDE.md`、`FRONTEND_DEPLOY_GUIDE.md`、`INBOX/README.md`、`PROMPT_FOR_FRONTEND_AGENT.md`；原内容已归档到仓库外临时目录，未入库。
+  - `docs/CODE_MAP.md`：删除“协作契约”行并补充说明（前端文档不在仓库）；“新增接口”“查前端报错”两行改为指向 Controller/DTO 与负责人。
+  - `docs/READING_GUIDE.md`：文档地图去掉 3 条 contract 链接，合并为“接口看 Controller + DTO”；路径 C 与维护规则去掉 `API_CHANGELOG` 引用。
+  - 仓库外生成《前后端协作方式变更通知》，含前端删除清单、保留清单、新协作流程与确认事项，供你转发。
+  - 未改动历史条目中的旧链接（遵循“不改写历史记录”规则）。
+- **影响范围**：仓库内不再有前端契约/投递箱；除历史审计条目外的相关死链已清理。运行时零影响。
+- **如何验证**：`Test-Path docs\contract` 返回 False；`Select-String -Path docs\*.md -Pattern 'docs/contract' | Where-Object { $_.Filename -ne 'AI_CHANGELOG.md' }` 无输出；AOCI 维护后孤儿条目清零。
+- **遗留**：前端仓库需自行完成删除并回复确认；历史 AI_CHANGELOG 条目中的旧链接保留为历史记录。
+
+### #027 · 2026-12-14 · 完成 AOCI 仓库认知索引维护（62 条认知条目落盘，索引已对齐）
+
+- **你的要求**：先处理 AOCI 维护。
+- **改动**：
+  - **AOCI 托管资产（单独记录，非业务改动）**：`aoci.code.txt` 经 4 轮 `aoci_update_entry` 共写入 62 条认知条目（22 + 12 + 20 + 8），覆盖 docs 与前后端契约文档、预警四态状态机/通知模块、天气 DTO 与 Service、JWT 过滤器、application.yaml、Liquibase 脚本及 6 个测试类；`aoci.database.txt`、`aoci.meta.txt` 无变化。
+  - 业务代码与配置无任何改动。
+- **影响范围**：无运行时行为影响，仅模型认知索引与源码重新对齐（`aligned=true`、`remaining=0`、`finding_count=0`）。
+- **如何验证**：调用 `aoci_maintain` 应返回 `aligned=true` 且无候选；`git diff --stat aoci.code.txt` 可见条目数由 195 增至 233。
+- **遗留**：`cognition_state` 仍为 uncertain（是模型本次会话的认知自评，不代表索引未对齐）；新会话需按 AOCI 规则用 `aoci_overview` 重新载入完整认知。
+
+### #026 · 2026-12-09 · 修复代码评审确认的 5 类 P0 问题（鉴权放行、软删过滤、预警统计、栅格事务、异常文案）
+
+- **你的要求**：先修复上一轮代码评审确认的 P0 问题。
+- **改动**：
+  - `security/JwtAuthenticationFilter.java`：`getUserInfo` 包 try/catch（用户已删/禁用时写 403 并 `return`）；`user == null` 分支补 `return`，杜绝写完错误响应后继续设置认证放行。
+  - `modules/region/service/impl/RegionServiceImpl.java`：`list()` 与 `getRegionById()` 增加 `is_deleted = false` 过滤，定时任务/统计不再处理已删区域。
+  - `modules/auth/service/impl/AuthServiceImpl.java`：`getUserInfo()` 增加软删与 `status != ACTIVE` 校验并抛认证类异常，已删/禁用用户的旧 token 立即失效。
+  - `modules/stats/mapper/StatsMapper.java`：`countAlerts` 的未处理数由 `is_resolved = false` 改为 `status = 'PENDING'`，与四态状态机对齐。
+  - `modules/raster/service/impl/RasterUploadServiceImpl.java`：去掉 `upload()` 方法级 `@Transactional`，改用 `TransactionTemplate` 只包 DB 写（PENDING / PROCESSING / PUBLISHED / FAILED 各自独立事务），文件读取与 GeoServer REST 调用移出事务；失败时独立事务置 FAILED + 尽力删 CoverageStore + safeDelete 文件后重抛。同时把幂等校验处异常改为 `BusinessException.withMessage`。
+  - `modules/boundary/service/impl/AdminBoundaryServiceImpl.java`：7 处 `new BusinessException(RC, "文案")` 改为 `BusinessException.withMessage` / `withMessageAndStatus`，自定义文案可正确返回前端。
+  - **AOCI 托管资产（单独记录，非业务改动）**：`aoci.code.txt` 由 `aoci_update_entry` 写入 22 条认知候选（16 新增 + 6 更新），`aoci.database.txt` 无变化。
+- **影响范围**：认证链路（已删/禁用用户访问会被 403 拒绝）；区域列表与详情不再返回软删数据；看板预警未处理数统计口径变化；栅格上传失败会留下 `FAILED` 记录且不再残留 GeoServer CoverageStore；边界接口错误提示由默认文案变为具体文案。无接口路径与 DTO 变化。
+- **如何验证**：
+  1. `.\mvnw.cmd -q -DskipTests compile`。
+  2. 软删过滤：`UPDATE regions SET is_deleted = true WHERE id = <id>;` 后 `GET /api/v1/regions/{id}` 应返回区域不存在，`GET /api/v1/regions` 列表不含该区域。
+  3. 鉴权：用已软删用户或 `status='LOCKED'` 用户的旧 token 请求受保护接口，应返回 HTTP 403、`code=20005`。
+  4. 预警统计：看板接口的未处理数应与 `SELECT count(*) FROM alert_records WHERE status='PENDING'` 一致。
+  5. 栅格上传：上传一个会失败的 GeoTIFF，检查 `raster_data.status='FAILED'` 且 `error_message` 有值；GeoServer 无 `raster_{id}` CoverageStore 残留；磁盘无残留文件。
+  6. 边界错误文案：对几何为空的边界调用面积接口，应返回“边界几何数据缺失，请重新上传”，而非默认的“文件不存在”。
+- **遗留**：栅格上传改为多段独立事务后，若进程在 PROCESSING 阶段崩溃，记录会停留在 PROCESSING，需后续补超时补偿任务（本次未做）；过滤器对非业务异常仍会冒泡为 500，未统一包装。
+
+### #025 · 2026-12-06 · 生成前端 CI/CD 部署指南，交付前端完成 GitHub→服务器的静态站点部署
+
+- **你的要求**：需要一份与后端一样的 CI/CD 文档，交给前端完成 GitHub 代码到服务器的部署。
+- **改动**：新增 [docs/contract/FRONTEND_DEPLOY_GUIDE.md](contract/FRONTEND_DEPLOY_GUIDE.md) 一份交付说明文档。**对后端运行时行为无影响**（纯文档）。文档内含：前端版 `.github/workflows/ci.yml`（npm ci + build + 可选 type-check + 上传 dist artifact）、`.github/workflows/deploy.yml`（workflow_dispatch 手动触发 → scp 传 dist → mv 原子替换目录 → curl 健康检查）、Nginx 配置模板（SPA 路由回退 + /api/v1 与 /geoserver 反代）、GitHub Secrets 清单（SSH 四项复用后端值，仅新增 DEPLOY_DIR/HEALTH_CHECK_URL）、首次部署步骤与回滚说明。
+- **影响范围**：仅新增文档，不修改后端代码、不修改前端仓库（遵守前后端互不修改对方仓库的契约）。前端 Agent 按此文档在前端仓库创建两个 workflow 并配置 Secrets 即可。所有 IP/密钥走 Secrets，无硬编码。
+- **如何验证**：① 文档已生成在后端契约区，前端每次任务先读 docs/contract 可见；② 前端按文档创建 workflow 后，push 触发 CI 应构建出 dist artifact；③ 手动触发 deploy，服务器 `<DEPLOY_DIR>` 目录被更新，`http://<服务器IP>/` 返回 HTTP 200。
+- **遗留**：前端实际部署目录路径、是否独立域名需前端/用户确认后填入 Secrets；首次 Nginx 配置需在服务器执行一次（文档第 4 节）；本次未提交（等你确认是否一起推送）。
+
 ### #024 · 2026-12-06 · 加固逐区域天气拉取的异常隔离，单点网络抖动不再中断整批与预警检测
 
 - **你的要求**：针对整点任务因和风接口 TLS 握手超时（`SocketTimeoutException: Read timed out`）导致整批拉取与后续预警检测停摆的问题，按方案 A 加固异常隔离。

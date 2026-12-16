@@ -1,6 +1,7 @@
 package com.example.java_weather_system.security;
 
 import com.example.java_weather_system.modules.auth.DTO.response.AuthLoginResponseDTO;
+import com.example.java_weather_system.common.exception.BusinessException;
 import com.example.java_weather_system.common.exception.ResultCode;
 import com.example.java_weather_system.config.SecurityConfig;
 import com.example.java_weather_system.modules.auth.service.impl.AuthServiceImpl;
@@ -55,10 +56,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         //查询用户信息并验证
-        AuthLoginResponseDTO.UserDetailResponseDTO user = authService.getUserInfo(validationResult.getUserId());
+        AuthLoginResponseDTO.UserDetailResponseDTO user;
+        try {
+            user = authService.getUserInfo(validationResult.getUserId());
+        } catch (BusinessException e) {
+            // 用户已删除/被禁用时 getUserInfo 抛业务异常；过滤器内没有全局异常处理器兜底，直接写回 403
+            clearSecurityContext();
+            ResponseUtil.writeError(response, ResultCode.TOKEN_ACCESS_FORBIDDEN);
+            return;
+        }
         if (user == null ){
             clearSecurityContext();
             ResponseUtil.writeError(response, ResultCode.TOKEN_ACCESS_FORBIDDEN);
+            // 写完响应必须终止过滤链，否则会继续设置认证并放行
+            return;
         }
 
         //创建Spring Security认证对象

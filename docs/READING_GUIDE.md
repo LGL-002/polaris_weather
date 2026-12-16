@@ -12,9 +12,7 @@
 | 系统整体怎么跑、为什么这么分层 | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | 某个功能在哪个文件、涉及哪张表 | [CODE_MAP.md](CODE_MAP.md) |
 | 这次改动是谁做的、为什么、怎么验证 | [AI_CHANGELOG.md](AI_CHANGELOG.md) |
-| 接口能不能这么调、字段叫什么 | [contract/API_CONTRACT.md](contract/API_CONTRACT.md) |
-| 后端最近改了什么接口 | [contract/API_CHANGELOG.md](contract/API_CHANGELOG.md) |
-| 前端报错了、需求怎么提 | [contract/INBOX/README.md](contract/INBOX/README.md) |
+| 接口能不能这么调、字段叫什么 | 对应模块的 `controller` + `DTO/`（仓库不再保存前端契约，需要时由负责人按需生成并转发） |
 | 编码/架构硬规则（AI 必须遵守） | `.trae/rules/project_rules.md` |
 
 ---
@@ -41,7 +39,7 @@
 
 1. 先确认代码版本：`git log --oneline -10` 和线上部署提交
 2. 查 `AI_CHANGELOG.md` 最近条目，看是否有相关改动
-3. 查接口契约是否变化：`API_CHANGELOG.md`
+3. 确认接口是否有变化：对照对应模块的 `controller` 与 `DTO`（仓库不再维护前端变更日志）
 4. 再看日志：`journalctl -u polaris -n 200 --no-pager`
 5. 最后才读源码，用 `CODE_MAP.md` 定位
 
@@ -103,7 +101,7 @@ git log -S "alert" --oneline
 | 触发 | 动作 |
 | :--- | :--- |
 | 新增/删除模块 | 更新 `ARCHITECTURE.md` 第 4 节、`CODE_MAP.md` 第 1 节 |
-| 新增接口或字段语义变化 | 更新 `contract/API_CHANGELOG.md` |
+| 新增接口或字段语义变化 | 问负责人是否需要生成给前端的接口说明，不常驻仓库 |
 | 新增关键约束或踩坑 | 更新本文件第 4 节 |
 | 每次产生文件写入 | 追加 `AI_CHANGELOG.md` |
 | 架构级决策（引入依赖、改核心抽象） | 先在 `AI_CHANGELOG.md` 写理由，再改代码 |
